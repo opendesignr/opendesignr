@@ -304,16 +304,28 @@ export async function startDevServer(options: {
   });
 
   let reloadTimer: ReturnType<typeof setTimeout> | null = null;
+  let pendingSoft = false;
+  let pendingBoards = false;
   let pendingFull = false;
-  const scheduleReload = (kind: "soft" | "full" = "soft") => {
-    if (kind === "full") pendingFull = true;
+  const scheduleReload = (kind: "soft" | "boards" | "full") => {
+    if (kind === "soft") pendingSoft = true;
+    else if (kind === "boards") pendingBoards = true;
+    else if (kind === "full") pendingFull = true;
     if (reloadTimer) clearTimeout(reloadTimer);
     reloadTimer = setTimeout(() => {
-      const eventName = pendingFull ? "full-reload" : "reload";
-      pendingFull = false;
-      for (const client of clients.values()) {
-        client.res.write(`event: ${eventName}\n`);
-        client.res.write("data: {}\n\n");
+      const events: string[] = [];
+      if (pendingFull) {
+        events.push("full-reload");
+      } else {
+        if (pendingBoards) events.push("boards-updated");
+        if (pendingSoft) events.push("reload");
+      }
+      pendingSoft = pendingBoards = pendingFull = false;
+      for (const ev of events) {
+        for (const client of clients.values()) {
+          client.res.write(`event: ${ev}\n`);
+          client.res.write("data: {}\n\n");
+        }
       }
     }, 80);
   };
@@ -345,11 +357,19 @@ export async function startDevServer(options: {
       scheduleReload("soft");
       return;
     }
-    // Config changes (new/removed boards, renamed entries) and canvas.html
-    // structural changes can't be handled by soft reload — the overview's
-    // HTML is generated server-side and iframes would 404 for missing
-    // entries. Force a full page reload for these.
-    if (path === configAbs || path === canvasAbs) {
+    // Config changes (new/removed boards, renamed entries): emit a
+    // 'boards-updated' event so the overview reconciles its iframes in place
+    // — chat drawer and comment pins stay alive. Also emit soft reload for
+    // any board that was previously mounted, so iframes already showing a
+    // renamed/edited board refresh their content.
+    if (path === configAbs) {
+      scheduleReload("boards");
+      scheduleReload("soft");
+      return;
+    }
+    // canvas.html is the structural template — if it changes, everyone
+    // actually needs to reload.
+    if (path === canvasAbs) {
       scheduleReload("full");
       return;
     }

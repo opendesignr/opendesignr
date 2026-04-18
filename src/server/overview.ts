@@ -16,14 +16,6 @@ html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: 
 #empty { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 18px; color: #888; }
 `;
 
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
 export function renderOverviewHtml(cfg: BoardwrightConfig): string {
   const boards = cfg.boards;
 
@@ -31,74 +23,152 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
     return `<!doctype html><html><head><meta charset="utf-8"><title>Boardwright</title><style>${OVERVIEW_CSS}</style></head><body><div id="empty">No boards configured. Add one to <code style="margin-left:6px">boardwright.config.js</code>.</div></body></html>`;
   }
 
-  // Lay out boards horizontally with gap. Labels sit above each frame.
-  const GAP = 240;
-  const LABEL_HEIGHT = 120;
-  let x = 0;
-  const placements = boards.map((b) => {
-    const p = {
-      board: b,
-      x,
-      y: 0,
-      w: b.width,
-      h: b.height,
-    };
-    x += b.width + GAP;
-    return p;
-  });
-  const totalWidth = x - GAP;
-  const totalHeight = Math.max(...boards.map((b) => b.height));
-
-  const frames = placements
-    .map(
-      (p) => `
-        <div class="board-label" style="left:${p.x}px; top:${p.y - LABEL_HEIGHT}px; width:${p.w}px;">
-          ${escapeHtml(p.board.name)}<span class="dim">${p.w}×${p.h}</span>
-        </div>
-        <div class="board-frame" style="left:${p.x}px; top:${p.y}px; width:${p.w}px; height:${p.h}px;">
-          <iframe src="/?board=${encodeURIComponent(p.board.name)}&_embed=1" width="${p.w}" height="${p.h}" loading="eager"></iframe>
-        </div>
-      `,
-    )
-    .join("");
+  // All layout + DOM mutation happens client-side so that live reloads
+  // (new board added, renamed, removed) reconcile in place without a full
+  // page reload — the chat drawer and comment pins keep their state.
+  const initialBoards = JSON.stringify(
+    boards.map((b) => ({ name: b.name, width: b.width, height: b.height })),
+  );
 
   const script = `
   (function () {
-    const viewport = document.getElementById('viewport');
-    const world = document.getElementById('world');
-    const hud = document.getElementById('hud');
-    const total = { w: ${totalWidth}, h: ${totalHeight} };
+    var viewport = document.getElementById('viewport');
+    var world = document.getElementById('world');
+    var hud = document.getElementById('hud');
 
-    let tx = 0, ty = 0, scale = 1;
+    var GAP = 240;
+    var LABEL_HEIGHT = 120;
+
+    var currentBoards = ${initialBoards};
+    var total = { w: 0, h: 0 };
+    var frameMap = {};  // name → { frame, label, iframe }
+    var tx = 0, ty = 0, scale = 1;
+    var fitPending = true;   // true until the first successful fit()
+
+    function layoutTotals(boards) {
+      var x = 0;
+      var maxH = 0;
+      for (var i = 0; i < boards.length; i++) {
+        x += boards[i].width + GAP;
+        if (boards[i].height > maxH) maxH = boards[i].height;
+      }
+      return { w: x - GAP, h: maxH };
+    }
+
+    function escapeText(s) {
+      var d = document.createElement('div');
+      d.textContent = s;
+      return d.innerHTML;
+    }
+
+    function buildFrame(b) {
+      var label = document.createElement('div');
+      label.className = 'board-label';
+      label.setAttribute('data-board-name', b.name);
+      var nameSpan = document.createElement('span');
+      nameSpan.textContent = b.name;
+      var dim = document.createElement('span');
+      dim.className = 'dim';
+      dim.textContent = b.width + '×' + b.height;
+      label.appendChild(nameSpan);
+      label.appendChild(dim);
+
+      var frame = document.createElement('div');
+      frame.className = 'board-frame';
+      frame.setAttribute('data-board-name', b.name);
+
+      var iframe = document.createElement('iframe');
+      iframe.src = '/?board=' + encodeURIComponent(b.name) + '&_embed=1';
+      iframe.width = String(b.width);
+      iframe.height = String(b.height);
+      iframe.loading = 'eager';
+      frame.appendChild(iframe);
+
+      frame.addEventListener('dblclick', function () {
+        window.location.href = '/?board=' + encodeURIComponent(b.name);
+      });
+
+      return { frame: frame, label: label, iframe: iframe };
+    }
+
+    function positionEntry(entry, b, x) {
+      entry.frame.style.left = x + 'px';
+      entry.frame.style.top = '0px';
+      entry.frame.style.width = b.width + 'px';
+      entry.frame.style.height = b.height + 'px';
+      entry.iframe.width = String(b.width);
+      entry.iframe.height = String(b.height);
+      entry.label.style.left = x + 'px';
+      entry.label.style.top = (0 - LABEL_HEIGHT) + 'px';
+      entry.label.style.width = b.width + 'px';
+    }
+
+    function render(boards) {
+      var nextNames = {};
+      var x = 0;
+      for (var i = 0; i < boards.length; i++) {
+        var b = boards[i];
+        nextNames[b.name] = true;
+        var entry = frameMap[b.name];
+        if (!entry) {
+          entry = buildFrame(b);
+          world.appendChild(entry.label);
+          world.appendChild(entry.frame);
+          frameMap[b.name] = entry;
+        } else if (entry.iframe.width !== String(b.width) || entry.iframe.height !== String(b.height)) {
+          // Dimensions changed for an existing board — reload iframe to apply.
+          try { entry.iframe.src = entry.iframe.src; } catch (_) {}
+        }
+        positionEntry(entry, b, x);
+        x += b.width + GAP;
+      }
+      // Remove frames for boards that no longer exist.
+      for (var name in frameMap) {
+        if (!nextNames[name]) {
+          try { frameMap[name].frame.remove(); } catch (_) {}
+          try { frameMap[name].label.remove(); } catch (_) {}
+          delete frameMap[name];
+        }
+      }
+      total = layoutTotals(boards);
+      world.style.width = total.w + 'px';
+      world.style.height = total.h + 'px';
+      currentBoards = boards;
+      apply();
+    }
+
     function apply() {
       world.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + scale + ')';
-      if (hud) hud.textContent = Math.round(scale * 100) + '% · ' + ${boards.length} + ' boards · ' + total.w + '×' + total.h;
+      if (hud) hud.textContent = Math.round(scale * 100) + '% · ' + currentBoards.length + ' board' +
+        (currentBoards.length === 1 ? '' : 's') + ' · ' + total.w + '×' + total.h;
     }
     function fit() {
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      const pad = 120;
-      const s = Math.min((vw - pad * 2) / total.w, (vh - pad * 2) / total.h);
+      if (total.w === 0 || total.h === 0) return;
+      var vw = window.innerWidth;
+      var vh = window.innerHeight;
+      var pad = 120;
+      var s = Math.min((vw - pad * 2) / total.w, (vh - pad * 2) / total.h);
       scale = Math.min(s, 1);
       tx = (vw - total.w * scale) / 2;
       ty = (vh - total.h * scale) / 2;
+      fitPending = false;
       apply();
     }
-    function reset() { fit(); }
+    function reset() { fitPending = true; fit(); }
 
+    render(currentBoards);
     fit();
     window.addEventListener('resize', fit);
 
-    // Wheel zoom (trackpad pinch = ctrlKey). Also supports scroll panning.
+    // Wheel zoom (trackpad pinch = ctrl/meta key). Scroll otherwise = pan.
     viewport.addEventListener('wheel', function (e) {
       e.preventDefault();
       if (e.ctrlKey || e.metaKey) {
-        // Pinch/zoom
-        const rect = viewport.getBoundingClientRect();
-        const cx = e.clientX - rect.left;
-        const cy = e.clientY - rect.top;
-        const prev = scale;
-        const factor = Math.exp(-e.deltaY * 0.01);
+        var rect = viewport.getBoundingClientRect();
+        var cx = e.clientX - rect.left;
+        var cy = e.clientY - rect.top;
+        var prev = scale;
+        var factor = Math.exp(-e.deltaY * 0.01);
         scale = Math.max(0.05, Math.min(4, scale * factor));
         tx = cx - ((cx - tx) * (scale / prev));
         ty = cy - ((cy - ty) * (scale / prev));
@@ -110,10 +180,9 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
     }, { passive: false });
 
     // Click-drag pan.
-    let dragging = false, sx = 0, sy = 0, stx = 0, sty = 0;
+    var dragging = false, sx = 0, sy = 0, stx = 0, sty = 0;
     viewport.addEventListener('pointerdown', function (e) {
-      // Ignore drags that start on an iframe (it would steal the pointer).
-      if (e.target && (e.target.tagName === 'IFRAME' || e.target.closest('.board-frame'))) return;
+      if (e.target && (e.target.tagName === 'IFRAME' || (e.target.closest && e.target.closest('.board-frame')))) return;
       dragging = true;
       viewport.classList.add('dragging');
       viewport.setPointerCapture(e.pointerId);
@@ -131,27 +200,34 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
       try { viewport.releasePointerCapture(e.pointerId); } catch (_) {}
     });
 
-    // Double-click a frame → open that board solo.
-    document.querySelectorAll('.board-frame').forEach(function (frame, i) {
-      frame.addEventListener('dblclick', function () {
-        const name = ${JSON.stringify(boards.map((b) => b.name))}[i];
-        window.location.href = '/?board=' + encodeURIComponent(name);
-      });
-    });
-
-    // Controls.
     document.getElementById('btn-fit').addEventListener('click', fit);
     document.getElementById('btn-reset').addEventListener('click', reset);
     document.getElementById('btn-in').addEventListener('click', function () { scale = Math.min(4, scale * 1.2); apply(); });
     document.getElementById('btn-out').addEventListener('click', function () { scale = Math.max(0.05, scale / 1.2); apply(); });
 
-    // Live reload for the overview ITSELF. Soft-reload 'reload' events are
-    // handled inside each iframe by its own reload.js — we don't reload the
-    // whole overview (that would destroy the chat drawer and all iframes).
-    // Only 'full-reload' events (config/canvas changes) reload the overview.
+    // Live reload events from the dev server.
+    //   reload        — a JSX/token file changed; iframes handle soft reload
+    //                   inside themselves. Overview does nothing.
+    //   boards-updated — boardwright.config.js changed. Reconcile the frames
+    //                   in place so chat drawer and comment pins stay.
+    //   full-reload   — canvas.html changed. Only then do we reload the page.
     try {
-      const es = new EventSource('/__boardwright/events');
-      es.addEventListener('full-reload', function () { window.location.reload(); });
+      var es = new EventSource('/__boardwright/events');
+      es.addEventListener('boards-updated', async function () {
+        try {
+          var resp = await fetch('/__boardwright/boards.json', { cache: 'no-store' });
+          var payload = await resp.json();
+          if (payload && Array.isArray(payload.boards)) render(payload.boards);
+        } catch (err) {
+          console.warn('[boardwright] boards-updated failed, doing full reload:', err);
+          window.location.reload();
+        }
+      });
+      es.addEventListener('full-reload', function () {
+        console.log('[boardwright] full reload (canvas.html changed)');
+        window.location.reload();
+      });
+      es.onerror = function () {};
     } catch (_) {}
   })();
   `;
@@ -166,9 +242,7 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
   </head>
   <body>
     <div id="viewport">
-      <div id="world" style="width:${totalWidth}px; height:${totalHeight}px;">
-        ${frames}
-      </div>
+      <div id="world"></div>
     </div>
     <div id="hud">loading…</div>
     <div id="controls">
