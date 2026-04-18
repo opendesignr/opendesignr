@@ -1,0 +1,68 @@
+import { loadConfig, findBoard } from "../config.js";
+import { startDevServer } from "../server/dev-server.js";
+import { createCapturer } from "../render/capture.js";
+import { resolve } from "node:path";
+
+export interface RenderOptions {
+  board?: string;
+  out?: string;
+  scale: number;
+  port: number;
+}
+
+export async function runRender(opts: RenderOptions): Promise<void> {
+  const cwd = process.cwd();
+  const cfg = await loadConfig(cwd);
+
+  const outDir = resolve(
+    cwd,
+    opts.out ?? cfg.render?.out ?? "./out",
+  );
+
+  const boards = opts.board
+    ? [findBoard(cfg, opts.board)].filter(
+        (b): b is NonNullable<typeof b> => Boolean(b),
+      )
+    : cfg.boards;
+
+  if (boards.length === 0) {
+    throw new Error(
+      opts.board
+        ? `Board '${opts.board}' not found in boardwright.config.js`
+        : "No boards configured",
+    );
+  }
+
+  console.log(
+    `\u001b[36m\u25b6\u001b[0m Starting transient server on port ${opts.port}...`,
+  );
+  const server = await startDevServer({
+    cwd,
+    port: opts.port,
+    host: "localhost",
+  });
+
+  console.log(`\u001b[36m\u25b6\u001b[0m Launching chromium...`);
+  const capturer = await createCapturer();
+
+  try {
+    for (const board of boards) {
+      const t0 = Date.now();
+      const file = await capturer.capture({
+        serverUrl: server.url,
+        board,
+        outDir,
+        scale: opts.scale,
+      });
+      const ms = Date.now() - t0;
+      console.log(
+        `\u001b[32m\u2713\u001b[0m ${board.name} \u2192 ${file} (${ms}ms)`,
+      );
+    }
+  } finally {
+    await capturer.close();
+    await server.close();
+  }
+
+  console.log(`\n\u001b[32mDone.\u001b[0m Output: ${outDir}`);
+}

@@ -1,0 +1,362 @@
+// Browser-side chat drawer. Toggle with `T` key or the coral bubble at
+// top-right. Sends messages to /api/chat and streams SSE back. Disabled inside
+// iframes (overview embed).
+
+export const CHAT_UI_SCRIPT = String.raw`
+(function () {
+  if (window.self !== window.top) return;
+
+  var state = {
+    open: false,
+    sending: false,
+    sessionId: null,  // Claude Code session id — pass as resume on each turn
+  };
+
+  function el(tag, style, text) {
+    var n = document.createElement(tag);
+    if (style) n.style.cssText = style;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+
+  // -- Toggle bubble (always visible) ---------------------------------
+  var bubble = el('div',
+    'position:fixed;top:16px;right:16px;z-index:99996;' +
+    'width:44px;height:44px;border-radius:22px;cursor:pointer;' +
+    'background:linear-gradient(135deg,#FF5E7E 0%,#E5345A 100%);' +
+    'box-shadow:0 8px 20px rgba(229,52,90,0.28),0 2px 6px rgba(0,0,0,0.1);' +
+    'display:flex;align-items:center;justify-content:center;color:#fff;' +
+    'font:600 16px ui-rounded,-apple-system,"SF Pro Rounded",system-ui,sans-serif;' +
+    'transition:transform 120ms ease;'
+  );
+  bubble.title = 'Chat with Claude (T)';
+  bubble.textContent = '✦';
+  bubble.onmouseenter = function () { bubble.style.transform = 'scale(1.08)'; };
+  bubble.onmouseleave = function () { bubble.style.transform = 'scale(1)'; };
+  bubble.onclick = function () { toggle(); };
+  document.body.appendChild(bubble);
+
+  // -- Drawer (hidden until open) -------------------------------------
+  var drawer = el('div',
+    'position:fixed;top:0;right:0;bottom:0;width:420px;z-index:99995;' +
+    'background:#FFFBF7;' +
+    'box-shadow:-24px 0 48px rgba(0,0,0,0.14),-4px 0 12px rgba(0,0,0,0.06);' +
+    'display:none;flex-direction:column;' +
+    'font:500 14px/1.45 ui-rounded,-apple-system,"SF Pro Rounded",system-ui,sans-serif;' +
+    'color:#1F1F23;'
+  );
+  document.body.appendChild(drawer);
+
+  // header
+  var header = el('div',
+    'padding:16px 20px;border-bottom:1px solid #ECE7DE;display:flex;' +
+    'align-items:center;justify-content:space-between;'
+  );
+  var title = el('div',
+    'display:flex;align-items:center;gap:10px;font-size:15px;font-weight:700;'
+  );
+  var dot = el('span',
+    'width:10px;height:10px;border-radius:5px;background:#FF5E7E;' +
+    'box-shadow:0 0 0 3px rgba(255,94,126,0.18);'
+  );
+  title.appendChild(dot);
+  title.appendChild(document.createTextNode('Claude · Boardwright'));
+  header.appendChild(title);
+  var closeBtn = el('div',
+    'cursor:pointer;color:#6A6A72;font-size:20px;line-height:1;padding:0 4px;',
+    '×'
+  );
+  closeBtn.onclick = function () { toggle(); };
+  header.appendChild(closeBtn);
+  drawer.appendChild(header);
+
+  // messages list
+  var list = el('div',
+    'flex:1;overflow-y:auto;padding:16px 20px;display:flex;flex-direction:column;gap:12px;'
+  );
+  drawer.appendChild(list);
+
+  // footer
+  var footer = el('div',
+    'border-top:1px solid #ECE7DE;padding:12px 16px;background:#fff;'
+  );
+  var inputWrap = el('div',
+    'display:flex;gap:8px;align-items:flex-end;' +
+    'background:#FAF7F2;border:1px solid #ECE7DE;border-radius:14px;padding:8px 10px;'
+  );
+  var input = el('textarea',
+    'flex:1;border:0;outline:0;background:transparent;resize:none;' +
+    'font:inherit;color:inherit;min-height:20px;max-height:160px;'
+  );
+  input.placeholder = 'Ask Claude about your canvas… (⌘↩ to send)';
+  var sendBtn = el('div',
+    'padding:6px 14px;border-radius:10px;background:#FF5E7E;color:#fff;' +
+    'font-weight:600;font-size:13px;cursor:pointer;flex-shrink:0;user-select:none;',
+    'Send'
+  );
+  sendBtn.onclick = submit;
+  inputWrap.appendChild(input);
+  inputWrap.appendChild(sendBtn);
+  footer.appendChild(inputWrap);
+
+  var hint = el('div',
+    'font-size:11px;color:#9A9AA2;margin-top:6px;padding:0 2px;',
+    'T to toggle · Esc to close · Claude can edit JSX and render boards'
+  );
+  footer.appendChild(hint);
+  drawer.appendChild(footer);
+
+  function toggle() {
+    state.open = !state.open;
+    drawer.style.display = state.open ? 'flex' : 'none';
+    bubble.style.display = state.open ? 'none' : 'flex';
+    if (state.open) setTimeout(function () { input.focus(); }, 60);
+    if (state.open && list.children.length === 0) renderWelcome();
+  }
+
+  function renderWelcome() {
+    var w = el('div',
+      'background:#fff;border:1px solid #ECE7DE;border-radius:14px;padding:14px 16px;' +
+      'font-size:13px;line-height:1.5;color:#1F1F23;'
+    );
+    var h = el('div', 'font-weight:700;margin-bottom:6px;color:#FF5E7E;', 'Ready when you are.');
+    var p = el('div', 'color:#6A6A72;',
+      'I can list boards, read/edit JSX, see tokens, and render any board to PNG. ' +
+      'Try: "render og-card" or "show me the hello board source".');
+    w.appendChild(h);
+    w.appendChild(p);
+    list.appendChild(w);
+  }
+
+  window.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && state.open) { toggle(); e.preventDefault(); return; }
+    if (e.key === 't' || e.key === 'T') {
+      var t = document.activeElement;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      toggle();
+    }
+  });
+
+  input.addEventListener('keydown', function (e) {
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+      e.preventDefault();
+      submit();
+    }
+    if (e.key === 'Escape') { e.preventDefault(); toggle(); }
+  });
+
+  function addUserBubble(text) {
+    var row = el('div', 'display:flex;justify-content:flex-end;');
+    var b = el('div',
+      'max-width:80%;background:#FF5E7E;color:#fff;padding:10px 14px;border-radius:16px;' +
+      'border-bottom-right-radius:4px;font-size:14px;white-space:pre-wrap;word-wrap:break-word;',
+      text
+    );
+    row.appendChild(b);
+    list.appendChild(row);
+    scrollDown();
+  }
+
+  function makeAssistantBubble() {
+    var row = el('div', 'display:flex;flex-direction:column;gap:8px;');
+    var b = el('div',
+      'max-width:90%;background:#fff;border:1px solid #ECE7DE;color:#1F1F23;' +
+      'padding:10px 14px;border-radius:16px;border-bottom-left-radius:4px;' +
+      'font-size:14px;white-space:pre-wrap;word-wrap:break-word;'
+    );
+    row.appendChild(b);
+    list.appendChild(row);
+    return { row: row, text: b };
+  }
+
+  function makeToolCard(name, input) {
+    var card = el('div',
+      'align-self:flex-start;max-width:92%;background:#FAF7F2;border:1px solid #ECE7DE;' +
+      'border-radius:12px;padding:10px 12px;font-size:12px;color:#6A6A72;' +
+      'font-family:ui-monospace,SFMono-Regular,Menlo,monospace;'
+    );
+    var head = el('div', 'font-weight:700;color:#1F1F23;margin-bottom:3px;', name);
+    card.appendChild(head);
+    var preview = JSON.stringify(input || {});
+    if (preview.length > 140) preview = preview.slice(0, 140) + '…';
+    var body = el('div', 'color:#6A6A72;word-break:break-word;', preview);
+    card.appendChild(body);
+    list.appendChild(card);
+    return card;
+  }
+
+  function attachImage(card, b64, mime) {
+    var img = el('img',
+      'display:block;margin-top:8px;max-width:100%;border-radius:10px;' +
+      'border:1px solid #ECE7DE;background:#fff;'
+    );
+    img.src = 'data:' + (mime || 'image/png') + ';base64,' + b64;
+    card.appendChild(img);
+    scrollDown();
+  }
+
+  function markToolError(card, msg) {
+    var e = el('div',
+      'margin-top:6px;color:#E5345A;font-weight:600;white-space:pre-wrap;',
+      'Error: ' + msg
+    );
+    card.appendChild(e);
+  }
+
+  function markToolOk(card, text) {
+    if (!text) return;
+    var t = el('div', 'margin-top:6px;color:#1F1F23;white-space:pre-wrap;', text);
+    card.appendChild(t);
+  }
+
+  function scrollDown() {
+    requestAnimationFrame(function () { list.scrollTop = list.scrollHeight; });
+  }
+
+  function submit() {
+    if (state.sending) return;
+    var text = input.value.trim();
+    if (!text) { input.focus(); return; }
+    input.value = '';
+    addUserBubble(text);
+
+    state.sending = true;
+    sendBtn.style.opacity = '0.5';
+    sendBtn.style.pointerEvents = 'none';
+    sendBtn.textContent = '…';
+
+    var asst = null;
+    var toolCards = {};  // id -> DOM card
+    var thinkingEl = null;
+
+    function showThinking() {
+      if (thinkingEl) return;
+      thinkingEl = el('div',
+        'align-self:flex-start;display:flex;align-items:center;gap:8px;' +
+        'color:#9A9AA2;font-size:12px;padding:4px 2px;'
+      );
+      var dots = el('span',
+        'display:inline-block;width:8px;height:8px;border-radius:4px;' +
+        'background:#FF5E7E;animation:bw-pulse 1.2s ease-in-out infinite;'
+      );
+      if (!document.getElementById('bw-chat-keyframes')) {
+        var kf = el('style'); kf.id = 'bw-chat-keyframes';
+        kf.textContent = '@keyframes bw-pulse { 0%,100%{opacity:0.3} 50%{opacity:1} }';
+        document.head.appendChild(kf);
+      }
+      thinkingEl.appendChild(dots);
+      thinkingEl.appendChild(document.createTextNode('Claude thinking…'));
+      list.appendChild(thinkingEl);
+      scrollDown();
+    }
+    function hideThinking() {
+      if (thinkingEl && thinkingEl.parentNode) thinkingEl.parentNode.removeChild(thinkingEl);
+      thinkingEl = null;
+    }
+
+    fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userMessage: text, sessionId: state.sessionId }),
+    }).then(function (resp) {
+      if (!resp.ok) {
+        return resp.text().then(function (t) { throw new Error(t || ('HTTP ' + resp.status)); });
+      }
+      var reader = resp.body.getReader();
+      var decoder = new TextDecoder();
+      var buf = '';
+
+      function pump() {
+        return reader.read().then(function (step) {
+          if (step.done) return;
+          buf += decoder.decode(step.value, { stream: true });
+          var idx;
+          while ((idx = buf.indexOf('\n\n')) >= 0) {
+            var frame = buf.slice(0, idx);
+            buf = buf.slice(idx + 2);
+            handleFrame(frame);
+          }
+          return pump();
+        });
+      }
+
+      return pump();
+    }).catch(function (err) {
+      var row = el('div',
+        'align-self:flex-start;max-width:92%;background:#FFEEF2;border:1px solid #FFBBC8;' +
+        'color:#E5345A;padding:10px 14px;border-radius:14px;font-size:13px;' +
+        'white-space:pre-wrap;',
+        'Error: ' + (err && err.message ? err.message : String(err))
+      );
+      list.appendChild(row);
+      scrollDown();
+    }).finally(function () {
+      state.sending = false;
+      sendBtn.style.opacity = '1';
+      sendBtn.style.pointerEvents = 'auto';
+      sendBtn.textContent = 'Send';
+      input.focus();
+    });
+
+    function handleFrame(frame) {
+      var lines = frame.split('\n');
+      var event = '';
+      var data = '';
+      for (var i = 0; i < lines.length; i++) {
+        var line = lines[i];
+        if (line.indexOf('event:') === 0) event = line.slice(6).trim();
+        else if (line.indexOf('data:') === 0) data += line.slice(5).trim();
+      }
+      if (!event || !data) return;
+      var payload;
+      try { payload = JSON.parse(data); } catch (e) { return; }
+
+      if (event === 'session') {
+        state.sessionId = payload.sessionId;
+        showThinking();
+      } else if (event === 'text') {
+        hideThinking();
+        if (!asst) asst = makeAssistantBubble();
+        asst.text.appendChild(document.createTextNode(payload.text));
+        scrollDown();
+        showThinking();  // keep pulsing between chunks — hide on end
+      } else if (event === 'tool_use') {
+        hideThinking();
+        var card = makeToolCard(payload.name, payload.input);
+        toolCards[payload.id] = card;
+        scrollDown();
+        showThinking();
+      } else if (event === 'tool_result') {
+        var c = toolCards[payload.id];
+        if (!c) return;
+        if (payload.error) markToolError(c, payload.error);
+        else {
+          if (payload.image) attachImage(c, payload.image, payload.mime);
+          if (payload.text) markToolOk(c, payload.text);
+        }
+      } else if (event === 'end') {
+        hideThinking();
+        asst = null;
+        if (payload && payload.turns) {
+          var meta = el('div',
+            'font-size:10px;color:#9A9AA2;align-self:flex-start;margin-top:-4px;',
+            payload.turns + ' turn' + (payload.turns === 1 ? '' : 's') +
+              ' · ' + ((payload.duration_ms / 1000).toFixed(1)) + 's'
+          );
+          list.appendChild(meta);
+        }
+      } else if (event === 'error') {
+        hideThinking();
+        var er = el('div',
+          'align-self:flex-start;max-width:92%;background:#FFEEF2;border:1px solid #FFBBC8;' +
+          'color:#E5345A;padding:10px 14px;border-radius:14px;font-size:13px;' +
+          'white-space:pre-wrap;',
+          'Error: ' + payload.message
+        );
+        list.appendChild(er);
+        scrollDown();
+      }
+    }
+  }
+})();
+`;

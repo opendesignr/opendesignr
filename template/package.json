@@ -1,0 +1,13 @@
+{
+  "name": "my-canvas",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "boardwright serve",
+    "render": "boardwright render"
+  },
+  "devDependencies": {
+    "boardwright": "*"
+  }
+}

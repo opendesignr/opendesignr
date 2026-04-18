@@ -1,0 +1,48 @@
+import { cp, mkdir, readdir, stat } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+
+export interface InitOptions {
+  dir: string;
+  force: boolean;
+}
+
+export async function runInit(opts: InitOptions): Promise<void> {
+  const target = resolve(process.cwd(), opts.dir);
+  const templateDir = resolve(__dirname, "../template");
+
+  if (!existsSync(templateDir)) {
+    throw new Error(
+      `Template directory missing at ${templateDir}. Reinstall boardwright.`,
+    );
+  }
+
+  if (existsSync(target)) {
+    const stats = await stat(target);
+    if (!stats.isDirectory()) {
+      throw new Error(`Target ${target} exists and is not a directory`);
+    }
+    const entries = await readdir(target);
+    const nonHidden = entries.filter((e) => !e.startsWith("."));
+    if (nonHidden.length > 0 && !opts.force) {
+      throw new Error(
+        `Target directory ${target} is not empty. Use --force to overwrite.`,
+      );
+    }
+  } else {
+    await mkdir(target, { recursive: true });
+  }
+
+  await cp(templateDir, target, { recursive: true, force: opts.force });
+
+  console.log(`\u001b[32m\u2713\u001b[0m Scaffolded canvas at ${target}`);
+  console.log("");
+  console.log("Next steps:");
+  console.log(`  cd ${opts.dir === "." ? "." : opts.dir}`);
+  console.log("  boardwright serve");
+  console.log("");
+  console.log("Then open http://localhost:8765");
+}

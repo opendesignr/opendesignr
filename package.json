@@ -1,0 +1,51 @@
+{
+  "name": "boardwright",
+  "version": "0.2.0",
+  "description": "Zero-build React canvas CLI for AI agents. Scaffold boards, live-edit JSX, export PNG via Playwright.",
+  "type": "module",
+  "bin": {
+    "boardwright": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "template"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "prepublishOnly": "npm run build"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "design",
+    "canvas",
+    "react",
+    "jsx",
+    "cli",
+    "ai",
+    "claude",
+    "screenshot",
+    "playwright"
+  ],
+  "author": "Ahmet Gül",
+  "license": "MIT",
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.2.114",
+    "@anthropic-ai/sdk": "^0.90.0",
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "chokidar": "^4.0.3",
+    "commander": "^12.1.0",
+    "connect": "^3.7.0",
+    "playwright": "^1.49.0",
+    "serve-static": "^1.16.2"
+  },
+  "devDependencies": {
+    "@types/connect": "^3.4.38",
+    "@types/node": "^22.10.0",
+    "@types/serve-static": "^1.15.7",
+    "tsup": "^8.3.5",
+    "typescript": "^5.7.2"
+  }
+}
