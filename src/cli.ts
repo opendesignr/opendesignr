@@ -7,6 +7,11 @@ import { runServe } from "./commands/serve.js";
 import { runRender } from "./commands/render.js";
 import { runMcp } from "./commands/mcp.js";
 import { runAuth } from "./commands/auth.js";
+import { runAdd } from "./commands/add.js";
+import { runDuplicate } from "./commands/duplicate.js";
+import { runRemove } from "./commands/remove.js";
+import { runRename } from "./commands/rename.js";
+import { runResize } from "./commands/resize.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(
@@ -62,6 +67,75 @@ program
       });
     },
   );
+
+program
+  .command("add")
+  .argument("<name>", "Board name (kebab-case)")
+  .option("-w, --width <n>", "Width in pixels (default 1200, or source width with --from)")
+  .option("-h, --height <n>", "Height in pixels (default 630, or source height with --from)")
+  .option("-f, --from <existing>", "Copy content from an existing board")
+  .description("Create a new board (blank or from an existing one)")
+  .action(
+    async (
+      name: string,
+      opts: { width?: string; height?: string; from?: string },
+    ) => {
+      await runAdd({
+        name,
+        width: opts.width ? Number(opts.width) : undefined,
+        height: opts.height ? Number(opts.height) : undefined,
+        from: opts.from,
+      });
+    },
+  );
+
+program
+  .command("duplicate")
+  .argument("<src>", "Source board name")
+  .argument("<dst>", "New board name")
+  .option("-w, --width <n>", "Override width (default: source width)")
+  .option("-h, --height <n>", "Override height (default: source height)")
+  .description("Duplicate an existing board under a new name")
+  .action(
+    async (
+      src: string,
+      dst: string,
+      opts: { width?: string; height?: string },
+    ) => {
+      await runDuplicate({
+        src,
+        dst,
+        width: opts.width ? Number(opts.width) : undefined,
+        height: opts.height ? Number(opts.height) : undefined,
+      });
+    },
+  );
+
+program
+  .command("remove")
+  .argument("<name>", "Board name")
+  .description("Delete a board (config entry + jsx file)")
+  .action(async (name: string) => {
+    await runRemove({ name });
+  });
+
+program
+  .command("rename")
+  .argument("<old>", "Current board name")
+  .argument("<new>", "New board name")
+  .description("Rename a board (config + jsx filename + function name)")
+  .action(async (oldName: string, newName: string) => {
+    await runRename({ oldName, newName });
+  });
+
+program
+  .command("resize")
+  .argument("<name>", "Board name")
+  .argument("<size>", "New size, format WIDTHxHEIGHT (e.g. 1200x630)")
+  .description("Resize a board (updates config only; jsx literals preserved)")
+  .action(async (name: string, size: string) => {
+    await runResize({ name, size });
+  });
 
 program
   .command("auth")

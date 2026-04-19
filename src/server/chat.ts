@@ -55,7 +55,18 @@ const MAIN_SYSTEM_APPEND =
   "Boards live under boards/, tokens under tokens/tokens.json, and the dev server is " +
   "already running. Typical loop: Read the relevant JSX → Edit it → run " +
   "`boardwright render --board <name>` to produce a PNG under out/ → Read the PNG " +
-  "to see the pixels → iterate. Be terse. Lead with the change, not the explanation.";
+  "to see the pixels → iterate. Be terse. Lead with the change, not the explanation.\n\n" +
+  "BOARD OPERATIONS: For creating, copying, removing, renaming, or resizing boards, " +
+  "ALWAYS use the Boardwright CLI via Bash — do NOT edit boardwright.config.js or " +
+  "write board JSX files manually. These commands are deterministic and cheap (one " +
+  "Bash call vs. several Read/Edit):\n" +
+  "  boardwright add <name> [--width N] [--height N] [--from <existing>]\n" +
+  "  boardwright duplicate <src> <dst>\n" +
+  "  boardwright remove <name>\n" +
+  "  boardwright rename <old> <new>\n" +
+  "  boardwright resize <name> <WxH>\n" +
+  "Only hand-edit a board's JSX when restructuring its contents — that is where LLM " +
+  "judgment is actually needed.";
 
 const REVIEW_SYSTEM_APPEND =
   "You are a READ-ONLY design reviewer embedded in a Boardwright canvas.\n\n" +
