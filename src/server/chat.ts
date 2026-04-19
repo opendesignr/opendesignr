@@ -5,6 +5,51 @@ export interface ChatContext {
   cwd: string;
 }
 
+interface SelectedElement {
+  board?: string;
+  boardSize?: { w: number; h: number };
+  tag?: string;
+  id?: string | null;
+  classes?: string[];
+  text?: string;
+  rect?: { x: number; y: number; w: number; h: number };
+  styles?: Record<string, string>;
+  html?: string;
+}
+
+function formatAttachedPrompt(userMessage: string, a: SelectedElement): string {
+  const lines: string[] = [];
+  lines.push("[The user attached a specific element from the canvas]");
+  if (a.board) lines.push(`Board:    ${a.board}` + (a.boardSize ? ` (${a.boardSize.w}×${a.boardSize.h})` : ""));
+  if (a.tag) {
+    const id = a.id ? `#${a.id}` : "";
+    const cls = a.classes && a.classes.length ? "." + a.classes.join(".") : "";
+    lines.push(`Element:  <${a.tag}${id}${cls}>`);
+  }
+  if (a.text) lines.push(`Text:     "${a.text}"`);
+  if (a.rect)
+    lines.push(
+      `Rect:     x=${a.rect.x} y=${a.rect.y} w=${a.rect.w} h=${a.rect.h} (board coords)`,
+    );
+  if (a.styles) {
+    const pretty = Object.entries(a.styles)
+      .filter(([, v]) => v && v !== "none" && v !== "normal" && v !== "0px")
+      .map(([k, v]) => `${k}: ${v}`)
+      .join("; ");
+    if (pretty) lines.push(`Styles:   ${pretty}`);
+  }
+  if (a.html) lines.push(`HTML:     ${a.html}`);
+  lines.push("");
+  lines.push(
+    "Use this context to locate the matching JSX in the board's entry file " +
+      "(search by text content or structural shape), then apply the change below.",
+  );
+  lines.push("");
+  lines.push("User request:");
+  lines.push(userMessage);
+  return lines.join("\n");
+}
+
 /**
  * Incoming request shape:
  *   { userMessage: string; sessionId?: string }
@@ -43,7 +88,11 @@ export async function handleChatRequest(
     }
   }
 
-  let parsed: { userMessage?: string; sessionId?: string };
+  let parsed: {
+    userMessage?: string;
+    sessionId?: string;
+    attachment?: SelectedElement | null;
+  };
   try {
     parsed = JSON.parse(body);
   } catch {
@@ -62,6 +111,15 @@ export async function handleChatRequest(
     typeof parsed.sessionId === "string" && parsed.sessionId
       ? parsed.sessionId
       : undefined;
+  const attachment =
+    parsed.attachment && typeof parsed.attachment === "object"
+      ? parsed.attachment
+      : null;
+
+  // Prepend attached element context so Claude can find it in the JSX.
+  const prompt = attachment
+    ? formatAttachedPrompt(userMessage, attachment)
+    : userMessage;
 
   res.writeHead(200, {
     "Content-Type": "text/event-stream",
@@ -85,7 +143,7 @@ export async function handleChatRequest(
 
   try {
     const q = query({
-      prompt: userMessage,
+      prompt,
       options: {
         cwd: ctx.cwd,
         // Built-in Claude Code tools: Read, Edit, Write, Bash, Glob, Grep.

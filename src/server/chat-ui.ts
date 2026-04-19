@@ -10,6 +10,8 @@ export const CHAT_UI_SCRIPT = String.raw`
     open: false,
     sending: false,
     sessionId: null,  // Claude Code session id — pass as resume on each turn
+    attachment: null, // { board, tag, text, rect, styles, html } when user selected an element
+    selectMode: false,
   };
 
   function el(tag, style, text) {
@@ -97,14 +99,52 @@ export const CHAT_UI_SCRIPT = String.raw`
   sendBtn.onclick = submit;
   inputWrap.appendChild(input);
   inputWrap.appendChild(sendBtn);
+
+  // Attachment slot — lives ABOVE inputWrap so the chip sits just over the
+  // textarea (matches Cursor / ChatGPT-style attachment UI).
+  var attachSlot = el('div', 'margin-bottom:8px;');
+  footer.appendChild(attachSlot);
   footer.appendChild(inputWrap);
 
   var hint = el('div',
     'font-size:11px;color:#9A9AA2;margin-top:6px;padding:0 2px;',
-    'T to toggle · Esc to close · Claude can edit JSX and render boards'
+    'T chat · S select element · C comment · Esc to close'
   );
   footer.appendChild(hint);
   drawer.appendChild(footer);
+
+  function renderAttachment() {
+    while (attachSlot.firstChild) attachSlot.removeChild(attachSlot.firstChild);
+    if (!state.attachment) return;
+    var a = state.attachment;
+    var chip = el('div',
+      'display:flex;align-items:center;gap:8px;padding:8px 12px;' +
+      'background:#FFF0F3;border:1px solid #FFCDD8;border-radius:12px;' +
+      'font-size:12px;color:#1F1F23;'
+    );
+    var swatch = el('span',
+      'width:10px;height:10px;border-radius:2px;flex-shrink:0;background:' +
+      (a.styles && a.styles.color ? a.styles.color : '#FF5E7E') + ';'
+    );
+    var label = el('span', 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;');
+    var tagSpan = el('span', 'font-family:ui-monospace,Menlo,monospace;color:#E5345A;font-weight:600;');
+    tagSpan.textContent = '<' + a.tag + '>';
+    label.appendChild(tagSpan);
+    if (a.text) {
+      label.appendChild(document.createTextNode(' "' + a.text.slice(0, 60) + (a.text.length > 60 ? '…' : '') + '"'));
+    }
+    var boardHint = el('span', 'color:#9A9AA2;font-size:11px;margin-left:6px;', '· ' + a.board);
+    label.appendChild(boardHint);
+    var close = el('span',
+      'cursor:pointer;color:#9A9AA2;font-size:16px;line-height:1;padding:0 2px;flex-shrink:0;',
+      '×'
+    );
+    close.onclick = function () { state.attachment = null; renderAttachment(); };
+    chip.appendChild(swatch);
+    chip.appendChild(label);
+    chip.appendChild(close);
+    attachSlot.appendChild(chip);
+  }
 
   function toggle() {
     state.open = !state.open;
@@ -129,13 +169,176 @@ export const CHAT_UI_SCRIPT = String.raw`
   }
 
   window.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && state.open) { toggle(); e.preventDefault(); return; }
-    if (e.key === 't' || e.key === 'T') {
-      var t = document.activeElement;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-      toggle();
+    if (e.key === 'Escape') {
+      if (state.selectMode) { exitSelect(); e.preventDefault(); return; }
+      if (state.open) { toggle(); e.preventDefault(); return; }
     }
+    var t = document.activeElement;
+    var inField = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+    if (inField) return;
+    if (e.key === 't' || e.key === 'T') { toggle(); }
+    if (e.key === 's' || e.key === 'S') { e.preventDefault(); enterSelect(); }
   });
+
+  // --------------------------------------------------------------------
+  // Element select mode — press S, hover outlines, click attaches the
+  // element to the pending chat message.
+  // --------------------------------------------------------------------
+  var selectBanner = null;
+  var lastHighlight = null;  // { el, prevOutline, prevOffset }
+  var attachedListeners = [];  // [{ doc, move, click }]
+
+  function showSelectBanner() {
+    if (selectBanner) return;
+    selectBanner = el('div',
+      'position:fixed;top:14px;left:50%;transform:translateX(-50%);' +
+      'background:linear-gradient(135deg,#FF5E7E 0%,#E5345A 100%);color:#fff;' +
+      'padding:8px 16px;border-radius:999px;z-index:99999;' +
+      'font:600 12px ui-rounded,-apple-system,"SF Pro Rounded",system-ui,sans-serif;' +
+      'letter-spacing:0.3px;box-shadow:0 8px 20px rgba(229,52,90,0.28);' +
+      'pointer-events:none;'
+    );
+    selectBanner.textContent = 'Select mode — click an element · Esc to cancel';
+    document.body.appendChild(selectBanner);
+  }
+  function hideSelectBanner() {
+    if (selectBanner) { selectBanner.remove(); selectBanner = null; }
+  }
+  function clearHighlight() {
+    if (!lastHighlight) return;
+    try {
+      lastHighlight.el.style.outline = lastHighlight.prevOutline || '';
+      lastHighlight.el.style.outlineOffset = lastHighlight.prevOffset || '';
+    } catch (_) {}
+    lastHighlight = null;
+  }
+
+  function forEachSelectableDoc(fn) {
+    // In overview mode, boards are in iframes. In single-board view, the
+    // board is the main document itself.
+    var iframes = document.querySelectorAll('.board-frame iframe, iframe[src*="_embed"]');
+    var touched = 0;
+    for (var i = 0; i < iframes.length; i++) {
+      try {
+        var d = iframes[i].contentDocument;
+        if (d && d.body) { fn(d, iframes[i]); touched++; }
+      } catch (_) {}
+    }
+    if (touched === 0) {
+      // Single-board view — listen on this doc.
+      fn(document, null);
+    }
+  }
+
+  function onMouseMove(e) {
+    if (!state.selectMode) return;
+    var target = e.target;
+    if (!target || target === lastHighlight && lastHighlight.el === target) return;
+    if (target.id === 'root' || target.tagName === 'HTML' || target.tagName === 'BODY') {
+      clearHighlight();
+      return;
+    }
+    clearHighlight();
+    lastHighlight = {
+      el: target,
+      prevOutline: target.style.outline,
+      prevOffset: target.style.outlineOffset,
+    };
+    target.style.outline = '2px solid #FF5E7E';
+    target.style.outlineOffset = '2px';
+  }
+
+  function onClick(e) {
+    if (!state.selectMode) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+    var info = extractElementInfo(e.target);
+    state.attachment = info;
+    exitSelect();
+    if (!state.open) toggle();
+    renderAttachment();
+    setTimeout(function () { input.focus(); }, 60);
+  }
+
+  function extractElementInfo(target) {
+    var doc = target.ownerDocument;
+    var cs = doc.defaultView.getComputedStyle(target);
+    var rect = target.getBoundingClientRect();
+    // Resolve which board this element belongs to. If in iframe, read the
+    // frame's meta. Otherwise, read the main doc's meta (single-board view).
+    var meta = doc.querySelector('meta[name="boardwright:board"]');
+    var boardName = meta ? meta.getAttribute('content') || '?' : '?';
+    var boardW = meta ? parseInt(meta.getAttribute('data-width') || '0', 10) : 0;
+    var boardH = meta ? parseInt(meta.getAttribute('data-height') || '0', 10) : 0;
+    // Element rect in board-native coordinates. In embed mode the iframe is
+    // rendered at 1:1 so rect is already board-space; in single-board the
+    // #root element carries a scale transform so we unscale via the ratio.
+    var root = doc.getElementById('root');
+    var scale = 1;
+    if (root && boardW > 0) {
+      var rootRect = root.getBoundingClientRect();
+      if (rootRect.width > 0) scale = rootRect.width / boardW;
+    }
+    var text = (target.textContent || '').replace(/\s+/g, ' ').trim();
+    return {
+      board: boardName,
+      boardSize: { w: boardW, h: boardH },
+      tag: target.tagName.toLowerCase(),
+      id: target.id || null,
+      classes: target.className && typeof target.className === 'string'
+        ? target.className.split(/\s+/).filter(Boolean) : [],
+      text: text.slice(0, 200),
+      rect: {
+        x: Math.round(rect.left / scale),
+        y: Math.round(rect.top / scale),
+        w: Math.round(rect.width / scale),
+        h: Math.round(rect.height / scale),
+      },
+      styles: {
+        color: cs.color,
+        backgroundColor: cs.backgroundColor,
+        fontSize: cs.fontSize,
+        fontWeight: cs.fontWeight,
+        fontFamily: (cs.fontFamily || '').split(',')[0],
+        letterSpacing: cs.letterSpacing,
+        lineHeight: cs.lineHeight,
+        padding: cs.padding,
+        margin: cs.margin,
+        border: cs.border,
+        borderRadius: cs.borderRadius,
+        display: cs.display,
+      },
+      html: (target.outerHTML || '').slice(0, 500),
+    };
+  }
+
+  function enterSelect() {
+    if (state.selectMode) return;
+    state.selectMode = true;
+    showSelectBanner();
+    forEachSelectableDoc(function (doc) {
+      doc.addEventListener('mousemove', onMouseMove, true);
+      doc.addEventListener('click', onClick, true);
+      try { doc.body.style.cursor = 'crosshair'; } catch (_) {}
+      attachedListeners.push({ doc: doc });
+    });
+  }
+  function exitSelect() {
+    if (!state.selectMode) return;
+    state.selectMode = false;
+    hideSelectBanner();
+    clearHighlight();
+    for (var i = 0; i < attachedListeners.length; i++) {
+      var L = attachedListeners[i];
+      try {
+        L.doc.removeEventListener('mousemove', onMouseMove, true);
+        L.doc.removeEventListener('click', onClick, true);
+        L.doc.body.style.cursor = '';
+      } catch (_) {}
+    }
+    attachedListeners = [];
+  }
 
   input.addEventListener('keydown', function (e) {
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
@@ -145,8 +348,19 @@ export const CHAT_UI_SCRIPT = String.raw`
     if (e.key === 'Escape') { e.preventDefault(); toggle(); }
   });
 
-  function addUserBubble(text) {
-    var row = el('div', 'display:flex;justify-content:flex-end;');
+  function addUserBubble(text, att) {
+    var row = el('div', 'display:flex;justify-content:flex-end;flex-direction:column;align-items:flex-end;gap:4px;');
+    if (att) {
+      var preview = el('div',
+        'max-width:80%;font-size:11px;color:rgba(255,255,255,0.95);' +
+        'background:#E5345A;padding:5px 10px;border-radius:10px;' +
+        'font-family:ui-monospace,Menlo,monospace;'
+      );
+      preview.textContent = '📎 <' + att.tag + '>' +
+        (att.text ? ' "' + att.text.slice(0, 40) + (att.text.length > 40 ? '…' : '') + '"' : '') +
+        ' · ' + att.board;
+      row.appendChild(preview);
+    }
     var b = el('div',
       'max-width:80%;background:#FF5E7E;color:#fff;padding:10px 14px;border-radius:16px;' +
       'border-bottom-right-radius:4px;font-size:14px;white-space:pre-wrap;word-wrap:break-word;',
@@ -218,7 +432,7 @@ export const CHAT_UI_SCRIPT = String.raw`
     var text = input.value.trim();
     if (!text) { input.focus(); return; }
     input.value = '';
-    addUserBubble(text);
+    addUserBubble(text, state.attachment);
 
     state.sending = true;
     sendBtn.style.opacity = '0.5';
@@ -254,10 +468,18 @@ export const CHAT_UI_SCRIPT = String.raw`
       thinkingEl = null;
     }
 
+    var sentAttachment = state.attachment;  // capture, then clear the chip
+    state.attachment = null;
+    renderAttachment();
+
     fetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userMessage: text, sessionId: state.sessionId }),
+      body: JSON.stringify({
+        userMessage: text,
+        sessionId: state.sessionId,
+        attachment: sentAttachment,
+      }),
     }).then(function (resp) {
       if (!resp.ok) {
         return resp.text().then(function (t) { throw new Error(t || ('HTTP ' + resp.status)); });
