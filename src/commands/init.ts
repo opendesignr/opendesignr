@@ -2,12 +2,14 @@ import { cp, mkdir, readdir, stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { runSkillsInstall } from "./skills.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 export interface InitOptions {
   dir: string;
   force: boolean;
+  skipSkills: boolean;
 }
 
 export async function runInit(opts: InitOptions): Promise<void> {
@@ -39,6 +41,22 @@ export async function runInit(opts: InitOptions): Promise<void> {
   await cp(templateDir, target, { recursive: true, force: opts.force });
 
   console.log(`\u001b[32m\u2713\u001b[0m Scaffolded canvas at ${target}`);
+
+  if (!opts.skipSkills) {
+    console.log("");
+    console.log(
+      "\u001b[36m\u25b6\u001b[0m Installing curated UI/UX skills (use --no-skills to skip)...",
+    );
+    try {
+      await runSkillsInstall({ names: [], cwd: target });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn(
+        `\u001b[33m!\u001b[0m Skill install failed — canvas is ready anyway.\n  Reason: ${msg}\n  Retry later with: boardwright skills install`,
+      );
+    }
+  }
+
   console.log("");
   console.log("Next steps:");
   console.log(`  cd ${opts.dir === "." ? "." : opts.dir}`);

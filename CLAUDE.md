@@ -1,0 +1,107 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Commands
+
+```bash
+npm run build      # tsup bundle → dist/cli.js (the published binary)
+npm run dev        # tsup --watch; rebuilds dist/ on every src/ change
+```
+
+No test runner, linter, or formatter is wired up. Type-checking happens implicitly via tsup/tsc (strict mode, `tsconfig.json`). Node ≥ 20 is required.
+
+### Manually exercising the CLI during development
+
+The package's bin points at `./dist/cli.js`, so after `npm run build` you can run `node dist/cli.js <subcommand>` from this repo — or scaffold a throwaway canvas elsewhere and run it there:
+
+```bash
+node dist/cli.js init /tmp/canvas-test
+cd /tmp/canvas-test && npm install
+node /Users/ahmetgul/Documents/github/boardwright/dist/cli.js serve
+```
+
+The canvas project is where boards live; **this repo is only the tool**. Don't add boards to `template/` expecting to see them — `template/` is shipped verbatim by `init`.
+
+## Architecture
+
+Boardwright is **two layers**:
+
+1. **This repo (the CLI)** — TypeScript in `src/`, bundled to `dist/cli.js`. Commands are registered in `src/cli.ts` and dispatched to handlers in `src/commands/`.
+2. **The scaffolded canvas project** (produced by `boardwright init` from `template/`) — a standalone directory with `boardwright.config.js`, `boards/*.jsx`, `components/*.jsx`, `tokens/tokens.json`. This is where the user / agent iterates.
+
+Most non-obvious design choices cluster around making layer 2 a **zero-build, browser-only React environment** that an AI agent can drive.
+
+### The zero-build canvas
+
+`template/canvas.html` loads React 18, ReactDOM, and `@babel/standalone` from unpkg, then `<script type="text/babel" src="...">` tags for `tokens.js`, `components/*.jsx`, and the chosen board. Babel transpiles each file in-browser; there is deliberately **no bundler**.
+
+Components register themselves on `window.*` (e.g. `window.Box = Box`). Boards read them back (`const { Box } = window`) without `import`. This is what makes the surface area discoverable — an agent can grep `components/` and know exactly what's available globally.
+
+### The dev server (`src/server/dev-server.ts`)
+
+A `connect`-based HTTP server with three responsibilities:
+
+- **Serves the canvas project as static files** (scoped to the user's `cwd`, not this repo).
+- **Injects three things into `canvas.html` per-request**: the selected board's `<script>` tag, a `<meta name="boardwright:board">` for the HUD, and `/__boardwright/reload.js` which opens an SSE connection to `/__boardwright/events`.
+- **Watches the project** with chokidar; any `.jsx` / tokens / config change triggers an SSE `reload` event.
+
+**Soft reload** is deliberate (see `RELOAD_SCRIPT` in `dev-server.ts`): instead of `location.reload()`, it re-fetches every user script, wraps each in an IIFE (so top-level `const`s don't collide with the originals), re-executes them, and swaps `#root` for a fresh DOM node. This preserves the chat drawer / overview state across edits. Full reload is the fallback if anything throws.
+
+**Iframe SSE constraint**: the overview page hosts each board in an iframe; HTTP/1.1 caps 6 concurrent connections per origin. Iframes **must not** open their own EventSource — the parent overview owns the SSE and forwards events via `postMessage` (`{__bw: 1, kind: 'reload' | ...}`). `RELOAD_SCRIPT` branches on `window.top !== window` to enforce this.
+
+### The overview (`src/server/overview.ts`)
+
+One giant HTML+JS blob served at `/` when no `?board=X` is set. Pan/zoom canvas with every board embedded as an iframe. The right-side panel reads `window.BOARD_CONTROLS` from each iframe (via `postMessage`) and renders live sliders / color pickers; changes flow back as `{kind: 'set-params'}` messages.
+
+### Source mutation (no AST)
+
+Boardwright deliberately does not depend on Babel server-side. Two modules implement JSX editing via text scanning:
+
+- `src/server/style-patch.ts` — merges a `style={{...}}` prop into a JSX open tag located via a text hint. Used by the overview's "Save" button.
+- `src/server/source-ops.ts` — finds a full element range (open tag + matching close tag) by balancing same-name tag depth. Used by Controls-panel delete / duplicate / copy / paste / group.
+
+Both refuse ambiguous hints rather than guessing. If you're tempted to parse JSX "properly," read those files first — the text-only approach is a load-bearing constraint (ships zero parser to the user canvas, works on any JSX-ish code).
+
+### Tokens pipeline (`src/tokens/sync.ts`)
+
+`tokens/tokens.json` is the source of truth (Style Dictionary shape, `{value: "..."}` leaves). The dev server calls `syncTokens()` on boot and on any file change, flattening the JSON and writing `tokens.js` as `window.TOKENS = {...}`. Boards read `window.TOKENS`. `tokens.js` is auto-generated — don't hand-edit it.
+
+### Rendering (`src/render/capture.ts`)
+
+A shared Playwright Chromium instance. `capture()` opens `<serverUrl>/?board=X&_render=1` in a context sized to the board, waits for `#root` to have children (React must have mounted), clears the auto-fit `transform: scale(...)` applied in `canvas.html`, and screenshots with an explicit `clip` for pixel-exact output. The MCP `render_board` tool wraps this and returns both the image and the saved path.
+
+### MCP server (`src/mcp/server.ts`)
+
+Stdio transport, four tools: `list_boards`, `get_tokens`, `watch_url`, `render_board`. Two things to know:
+
+- **stdout is sacred** — `console.log`/`.info`/`.warn` are rerouted to stderr so they don't corrupt JSON-RPC framing. Any new code added here must use `writeErr(...)` (or `process.stderr.write`) rather than `console.log`.
+- **Persistent dev server per session**: `ensureDevServer` lazily starts a server on a random 9000-range port on the first tool call and keeps it alive until stdin closes. `watch_url` returns that URL so the human can open it in a browser and watch the canvas change while the agent edits + renders.
+
+### Chat drawer (`src/server/chat.ts`, `chat-ui.ts`)
+
+The browser chat UI (injected at `/__boardwright/chat-ui.js`) POSTs to `/api/chat`, which proxies through `@anthropic-ai/claude-agent-sdk`. This means the drawer **reuses the user's Claude Code subscription credentials** — no API key required in the default path. `boardwright auth` exists for users who want to supply an explicit `ANTHROPIC_API_KEY` instead (stored in `~/.boardwright/credentials.json`, mode 0600).
+
+The `query()` call passes `settingSources: ['project']` — that's what makes the SDK pick up skills from `<cwd>/.claude/skills/*/SKILL.md` in the user's canvas. If you change this flag, skills silently stop working; there's no runtime error.
+
+### Skills (`template/.claude/skills/*`, `src/commands/skills.ts`)
+
+Two Boardwright-authored skills ship in `template/` and are scaffolded into every canvas by `init`:
+
+- `boardwright-system` — canvas conventions, CLI usage, BOARD_CONTROLS, JSX well-formedness.
+- `boardwright-tokens` — token discipline.
+
+`src/commands/skills.ts` exposes a curated catalog (frontend-design, web-design-guidelines, react-best-practices) and shells out to `npx skills add <url>` to install them into the user's `.claude/skills/`. When adding a new curated skill, just add an entry to `CATALOG` in that file — no other wiring needed, since the SDK auto-discovers whatever lands in the directory.
+
+`MAIN_SYSTEM_APPEND` in `chat.ts` is deliberately terse — it just names the skills Claude should consult. Long prose belongs in a SKILL.md, not the system prompt (pays caching dividends and lets users override by editing the skill file).
+
+### Board CRUD (`src/commands/board-ops.ts` + add / duplicate / rename / resize / remove)
+
+All board names must match `/^[a-z][a-z0-9-]*$/` (kebab-case). `toPascalCase` converts a name to a React function name. `rename` updates the config entry, the file name, **and** the function name inside the JSX — keep that triple-sync in mind when modifying these commands.
+
+## Conventions in this codebase
+
+- ESM only (`"type": "module"`); imports use explicit `.js` extensions even when pointing at `.ts` files (required by `moduleResolution: "Bundler"` + Node ESM emit).
+- `strict: true` TypeScript; avoid `any`, prefer narrow types or `unknown` + a type guard.
+- The CLI is one-file-per-subcommand under `src/commands/`. New subcommands: add the handler there, wire it up in `src/cli.ts`.
+- When adding behavior that touches the user's canvas project, resolve paths from the passed-in `cwd` — never from `process.cwd()` directly (the MCP server is often invoked with `--cwd <elsewhere>`).

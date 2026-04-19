@@ -156,6 +156,35 @@ Visit `http://localhost:8765/?board=og-card`.
 - **Each board is isolated.** One JSX file = one board. Small context window, big signal.
 - **`boardwright render` is deterministic.** Run it from CI or an agent loop; the PNG is the source of truth for visual diff.
 
+## Skills (chat drawer steering)
+
+The browser chat drawer routes through `@anthropic-ai/claude-agent-sdk`, which auto-loads **agent skills** (SKILL.md files) from `.claude/skills/` in your canvas. Skills give Claude structured, opinionated knowledge instead of letting it improvise — so "design a hero" produces consistent output across sessions.
+
+Every `boardwright init` scaffolds two bundled skills:
+
+- **`boardwright-system`** — how the canvas actually works: `window.*` globals, the CLI, BOARD_CONTROLS, JSX well-formedness rules.
+- **`boardwright-tokens`** — token discipline: never hardcode colors/spacing/radius/shadows/fonts, always read `T.color.*` etc.
+
+Install curated UI/UX skills on top:
+
+```bash
+boardwright skills install                   # defaults: frontend-design + web-design-guidelines
+boardwright skills install react-best-practices
+boardwright skills catalog                   # show curated list with URLs
+boardwright skills list                      # show what's installed
+```
+
+Bundled catalog (first three install by default with `init` — use `init --no-skills` to opt out):
+
+| Skill | Source | Notes |
+|---|---|---|
+| `frontend-design` | `anthropics/skills` | Framework-agnostic aesthetic direction — type, layout, color, motion. |
+| `web-design-guidelines` | `vercel-labs/agent-skills` | 100+ UI / UX / a11y audit rules. |
+| `ui-ux-pro-max` | `nextlevelbuilder/ui-ux-pro-max-skill` | Design intelligence pack: 67 UI styles, 161 palettes, 57 font pairings, 99 UX rules. |
+| `react-best-practices` | `vercel-labs/agent-skills` | React component-hygiene rules. |
+
+Author your own skill any time — drop a new folder under `.claude/skills/<name>/SKILL.md` with YAML frontmatter (`name`, `description`) and markdown body. The chat drawer picks it up automatically on the next message.
+
 ## MCP (Claude Code, agents)
 
 Boardwright ships an MCP server so agents can drive the canvas natively:

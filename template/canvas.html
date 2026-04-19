@@ -9,9 +9,13 @@
       html, body {
         margin: 0;
         padding: 0;
-        background: #1a1a1f;
-        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
-        color: #e5e5e5;
+        background-color: var(--bw-bg-0, #FBFAF6);
+        background-image:
+          radial-gradient(circle at 1px 1px, var(--bw-grid-major, rgba(0,47,167,0.14)) 1.25px, transparent 1.75px),
+          radial-gradient(circle at 1px 1px, var(--bw-grid-minor, rgba(12,10,8,0.09)) 1px, transparent 1.4px);
+        background-size: 120px 120px, 24px 24px;
+        font-family: var(--bw-font-sans, "Geist", ui-sans-serif, system-ui, sans-serif);
+        color: var(--bw-fg, #0E0D12);
       }
       body {
         display: flex;
@@ -27,16 +31,21 @@
       }
       #boardwright-hud {
         position: fixed;
-        top: 10px;
-        left: 10px;
+        top: 12px;
+        left: 12px;
         z-index: 99999;
-        background: rgba(0,0,0,0.65);
-        color: #fff;
-        font-size: 12px;
-        padding: 6px 10px;
-        border-radius: 8px;
+        background: rgba(255,253,248,0.80);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        color: var(--bw-fg, #0E0D12);
+        font-size: 11.5px;
+        padding: 7px 11px;
+        border: 1px solid var(--bw-line-subtle, rgba(12,10,8,0.06));
+        border-radius: var(--bw-r-md, 8px);
         pointer-events: none;
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-family: var(--bw-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+        letter-spacing: 0.2px;
+        box-shadow: 0 1px 2px rgba(12,10,8,0.05);
       }
     </style>
   </head>

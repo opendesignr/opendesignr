@@ -1,6 +1,10 @@
 // Browser-side chat drawer. Toggle with `T` key or the coral bubble at
 // top-right. Sends messages to /api/chat and streams SSE back. Disabled inside
 // iframes (overview embed).
+//
+// Visual styling draws from /__boardwright/ui-tokens.css — all colors,
+// spacing, and fonts are token-referenced so the drawer reads as part of the
+// same dark design system as the overview and design modal.
 
 export const CHAT_UI_SCRIPT = String.raw`
 (function () {
@@ -14,7 +18,53 @@ export const CHAT_UI_SCRIPT = String.raw`
     selectMode: false,
     tweakMode: false,
     tweakCallback: null,  // function(picked) called by onClick when tweakMode is on
+    activeJobId: null, // server-assigned job id while a job is running (null after 'end'/'error')
+    lastSeq: 0,        // highest SSE 'id:' seen — used to resume after F5
+    recentJobs: [],    // up to N recent jobIds (oldest→newest) so we can replay transcripts on F5
   };
+
+  // Persist enough state that F5 mid-chat reconstructs the transcript from the
+  // server's event buffer (jobs live 15 min after completion). We intentionally
+  // do NOT persist rendered HTML — all bubbles are rebuilt by replaying SSE
+  // events through the same handlers the live stream uses.
+  var STORAGE_KEY = 'boardwright:chat:v1';
+  var MAX_RECENT_JOBS = 10;
+  var saveDebounce = null;
+  function saveStateSoon() {
+    if (saveDebounce) return;
+    saveDebounce = setTimeout(function () {
+      saveDebounce = null;
+      try {
+        sessionStorage.setItem(STORAGE_KEY, JSON.stringify({
+          sessionId: state.sessionId,
+          activeJobId: state.activeJobId,
+          lastSeq: state.lastSeq,
+          recentJobs: state.recentJobs,
+          open: state.open,
+        }));
+      } catch (_) { /* quota or disabled — give up silently */ }
+    }, 250);
+  }
+  function loadSavedState() {
+    try {
+      var raw = sessionStorage.getItem(STORAGE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (_) { return null; }
+  }
+  function clearActiveJobMarker() {
+    state.activeJobId = null;
+    state.lastSeq = 0;
+    saveStateSoon();
+  }
+  function recordNewJob(jobId) {
+    state.activeJobId = jobId;
+    state.lastSeq = 0;
+    state.recentJobs.push(jobId);
+    if (state.recentJobs.length > MAX_RECENT_JOBS) {
+      state.recentJobs.splice(0, state.recentJobs.length - MAX_RECENT_JOBS);
+    }
+    saveStateSoon();
+  }
 
   function el(tag, style, text) {
     var n = document.createElement(tag);
@@ -24,94 +74,124 @@ export const CHAT_UI_SCRIPT = String.raw`
   }
 
   // -- Toggle bubble (always visible) ---------------------------------
-  var bubble = el('div',
-    'position:fixed;top:16px;right:16px;z-index:99996;' +
-    'width:44px;height:44px;border-radius:22px;cursor:pointer;' +
-    'background:linear-gradient(135deg,#FF5E7E 0%,#E5345A 100%);' +
-    'box-shadow:0 8px 20px rgba(229,52,90,0.28),0 2px 6px rgba(0,0,0,0.1);' +
-    'display:flex;align-items:center;justify-content:center;color:#fff;' +
-    'font:600 16px ui-rounded,-apple-system,"SF Pro Rounded",system-ui,sans-serif;' +
-    'transition:transform 120ms ease;'
-  );
+  // Styling + hover + rail offset come from .bw-brand-bubble in ui-tokens.css.
+  var bubble = document.createElement('div');
+  bubble.className = 'bw-brand-bubble';
   bubble.title = 'Chat with Claude (T)';
   bubble.textContent = '✦';
-  bubble.onmouseenter = function () { bubble.style.transform = 'scale(1.08)'; };
-  bubble.onmouseleave = function () { bubble.style.transform = 'scale(1)'; };
   bubble.onclick = function () { toggle(); };
   document.body.appendChild(bubble);
 
   // -- Drawer (hidden until open) -------------------------------------
+  // Always mounted + display:flex so transform/opacity transitions run on
+  // open AND close. Initial state: translated offscreen, faded out, click-through.
   var drawer = el('div',
     'position:fixed;top:0;right:0;bottom:0;width:420px;z-index:99995;' +
-    'background:#FFFBF7;' +
-    'box-shadow:-24px 0 48px rgba(0,0,0,0.14),-4px 0 12px rgba(0,0,0,0.06);' +
-    'display:none;flex-direction:column;' +
-    'font:500 14px/1.45 ui-rounded,-apple-system,"SF Pro Rounded",system-ui,sans-serif;' +
-    'color:#1F1F23;'
+    'background:var(--bw-bg-1);' +
+    'border-left:1px solid var(--bw-line);' +
+    'box-shadow:-24px 0 56px rgba(12,10,8,0.14),-4px 0 12px rgba(12,10,8,0.06);' +
+    'display:flex;flex-direction:column;' +
+    'transform:translate3d(100%,0,0);opacity:0;pointer-events:none;will-change:transform,opacity;' +
+    'transition:transform var(--bw-dur-slow) var(--bw-ease),' +
+              'opacity var(--bw-dur-med) var(--bw-ease);' +
+    'font:500 13.5px/1.5 var(--bw-font-sans);' +
+    'color:var(--bw-fg);' +
+    '-webkit-font-smoothing:antialiased;'
   );
   document.body.appendChild(drawer);
 
   // header
   var header = el('div',
-    'padding:16px 20px;border-bottom:1px solid #ECE7DE;display:flex;' +
+    'padding:var(--bw-s-4) var(--bw-s-5);border-bottom:1px solid var(--bw-line-subtle);display:flex;' +
     'align-items:center;justify-content:space-between;'
   );
   var title = el('div',
-    'display:flex;align-items:center;gap:10px;font-size:15px;font-weight:700;'
+    'display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600;letter-spacing:-0.1px;'
   );
   var dot = el('span',
-    'width:10px;height:10px;border-radius:5px;background:#FF5E7E;' +
-    'box-shadow:0 0 0 3px rgba(255,94,126,0.18);'
+    'width:8px;height:8px;border-radius:var(--bw-r-full);background:var(--bw-accent);' +
+    'box-shadow:0 0 0 3px var(--bw-accent-soft);'
   );
   title.appendChild(dot);
   title.appendChild(document.createTextNode('Claude · Boardwright'));
   header.appendChild(title);
   var closeBtn = el('div',
-    'cursor:pointer;color:#6A6A72;font-size:20px;line-height:1;padding:0 4px;',
+    'cursor:pointer;color:var(--bw-fg-subtle);font-size:20px;line-height:1;padding:0 4px;' +
+    'transition:color var(--bw-dur-fast) var(--bw-ease);',
     '×'
   );
+  closeBtn.onmouseenter = function () { closeBtn.style.color = 'var(--bw-fg)'; };
+  closeBtn.onmouseleave = function () { closeBtn.style.color = 'var(--bw-fg-subtle)'; };
   closeBtn.onclick = function () { toggle(); };
   header.appendChild(closeBtn);
   drawer.appendChild(header);
 
   // messages list
   var list = el('div',
-    'flex:1;overflow-y:auto;padding:16px 20px;display:flex;flex-direction:column;gap:12px;'
+    'flex:1;overflow-y:auto;padding:var(--bw-s-4) var(--bw-s-5);display:flex;flex-direction:column;gap:10px;' +
+    'scrollbar-width:thin;scrollbar-color:var(--bw-line-strong) transparent;'
   );
   drawer.appendChild(list);
 
   // footer
   var footer = el('div',
-    'border-top:1px solid #ECE7DE;padding:12px 16px;background:#fff;'
+    'border-top:1px solid var(--bw-line-subtle);padding:var(--bw-s-3) var(--bw-s-4);background:var(--bw-bg-0);'
   );
   var inputWrap = el('div',
-    'display:flex;gap:8px;align-items:flex-end;' +
-    'background:#FAF7F2;border:1px solid #ECE7DE;border-radius:14px;padding:8px 10px;'
+    'display:flex;gap:var(--bw-s-2);align-items:flex-end;' +
+    'background:var(--bw-bg-2);border:1px solid var(--bw-line);border-radius:var(--bw-r-lg);padding:8px 10px;' +
+    'transition:border-color var(--bw-dur-fast) var(--bw-ease);'
   );
   var input = el('textarea',
     'flex:1;border:0;outline:0;background:transparent;resize:none;' +
-    'font:inherit;color:inherit;min-height:20px;max-height:160px;'
+    'font:inherit;color:inherit;min-height:20px;max-height:160px;' +
+    'font-family:var(--bw-font-sans);'
   );
   input.placeholder = 'Ask Claude about your canvas… (⌘↩ to send)';
+  input.onfocus = function () { inputWrap.style.borderColor = 'var(--bw-accent)'; };
+  input.onblur = function () { inputWrap.style.borderColor = 'var(--bw-line)'; };
   var sendBtn = el('div',
-    'padding:6px 14px;border-radius:10px;background:#FF5E7E;color:#fff;' +
-    'font-weight:600;font-size:13px;cursor:pointer;flex-shrink:0;user-select:none;',
+    'padding:6px 14px;border-radius:var(--bw-r-md);background:var(--bw-accent);color:#fff;' +
+    'font-weight:600;font-size:12.5px;cursor:pointer;flex-shrink:0;user-select:none;' +
+    'letter-spacing:0.1px;font-family:var(--bw-font-sans);' +
+    'box-shadow:0 1px 0 rgba(255,255,255,0.18) inset, 0 4px 12px rgba(0,47,167,0.22);' +
+    'transition:background var(--bw-dur-fast) var(--bw-ease);',
     'Send'
   );
+  sendBtn.onmouseenter = function () { if (!state.sending) sendBtn.style.background = 'var(--bw-accent-hover)'; };
+  sendBtn.onmouseleave = function () { sendBtn.style.background = 'var(--bw-accent)'; };
   sendBtn.onclick = submit;
   inputWrap.appendChild(input);
   inputWrap.appendChild(sendBtn);
 
   // Attachment slot — lives ABOVE inputWrap so the chip sits just over the
   // textarea (matches Cursor / ChatGPT-style attachment UI).
-  var attachSlot = el('div', 'margin-bottom:8px;');
+  var attachSlot = el('div', 'margin-bottom:var(--bw-s-2);');
   footer.appendChild(attachSlot);
   footer.appendChild(inputWrap);
 
   var hint = el('div',
-    'font-size:11px;color:#9A9AA2;margin-top:6px;padding:0 2px;',
-    'T chat · S select element · Esc to close'
+    'font-size:11px;color:var(--bw-fg-subtle);margin-top:8px;padding:0 2px;' +
+    'display:flex;align-items:center;gap:6px;letter-spacing:0.1px;',
+    ''
   );
+  // Render key hints as styled kbd-ish chips for readability.
+  function addHintKey(letter, labelTxt) {
+    var kbd = el('span',
+      'display:inline-flex;align-items:center;justify-content:center;min-width:14px;height:14px;' +
+      'padding:0 4px;border:1px solid var(--bw-line);border-bottom-width:2px;border-radius:3px;' +
+      'background:var(--bw-bg-2);color:var(--bw-fg-muted);font-family:var(--bw-font-mono);' +
+      'font-size:9.5px;line-height:1;',
+      letter
+    );
+    hint.appendChild(kbd);
+    hint.appendChild(document.createTextNode(' ' + labelTxt));
+  }
+  addHintKey('T', 'chat');
+  hint.appendChild(document.createTextNode(' · '));
+  addHintKey('S', 'select element');
+  hint.appendChild(document.createTextNode(' · '));
+  addHintKey('Esc', 'close');
   footer.appendChild(hint);
   drawer.appendChild(footer);
 
@@ -120,27 +200,30 @@ export const CHAT_UI_SCRIPT = String.raw`
     if (!state.attachment) return;
     var a = state.attachment;
     var chip = el('div',
-      'display:flex;align-items:center;gap:8px;padding:8px 12px;' +
-      'background:#FFF0F3;border:1px solid #FFCDD8;border-radius:12px;' +
-      'font-size:12px;color:#1F1F23;'
+      'display:flex;align-items:center;gap:var(--bw-s-2);padding:8px 12px;' +
+      'background:var(--bw-accent-soft);border:1px solid rgba(0,47,167,0.28);border-radius:var(--bw-r-md);' +
+      'font-size:12px;color:var(--bw-fg);'
     );
     var swatch = el('span',
-      'width:10px;height:10px;border-radius:2px;flex-shrink:0;background:' +
-      (a.styles && a.styles.color ? a.styles.color : '#FF5E7E') + ';'
+      'width:10px;height:10px;border-radius:2px;flex-shrink:0;box-shadow:0 0 0 1px rgba(12,10,8,0.14);background:' +
+      (a.styles && a.styles.color ? a.styles.color : 'var(--bw-accent)') + ';'
     );
     var label = el('span', 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;');
-    var tagSpan = el('span', 'font-family:ui-monospace,Menlo,monospace;color:#E5345A;font-weight:600;');
+    var tagSpan = el('span', 'font-family:var(--bw-font-mono);color:var(--bw-accent);font-weight:600;');
     tagSpan.textContent = '<' + a.tag + '>';
     label.appendChild(tagSpan);
     if (a.text) {
       label.appendChild(document.createTextNode(' "' + a.text.slice(0, 60) + (a.text.length > 60 ? '…' : '') + '"'));
     }
-    var boardHint = el('span', 'color:#9A9AA2;font-size:11px;margin-left:6px;', '· ' + a.board);
+    var boardHint = el('span', 'color:var(--bw-fg-subtle);font-size:11px;margin-left:6px;font-family:var(--bw-font-mono);', '· ' + a.board);
     label.appendChild(boardHint);
     var close = el('span',
-      'cursor:pointer;color:#9A9AA2;font-size:16px;line-height:1;padding:0 2px;flex-shrink:0;',
+      'cursor:pointer;color:var(--bw-fg-subtle);font-size:16px;line-height:1;padding:0 2px;flex-shrink:0;' +
+      'transition:color var(--bw-dur-fast) var(--bw-ease);',
       '×'
     );
+    close.onmouseenter = function () { close.style.color = 'var(--bw-fg)'; };
+    close.onmouseleave = function () { close.style.color = 'var(--bw-fg-subtle)'; };
     close.onclick = function () {
       state.attachment = null;
       clearPinnedOverlay();
@@ -154,19 +237,31 @@ export const CHAT_UI_SCRIPT = String.raw`
 
   function toggle() {
     state.open = !state.open;
-    drawer.style.display = state.open ? 'flex' : 'none';
-    bubble.style.display = state.open ? 'none' : 'flex';
-    if (state.open) setTimeout(function () { input.focus(); }, 60);
-    if (state.open && list.children.length === 0) renderWelcome();
+    if (state.open) {
+      // Render welcome BEFORE the open frame so the pop-in runs alongside the slide.
+      // Skip if we're about to replay recent jobs — their bubbles will appear instead.
+      if (list.children.length === 0 && state.recentJobs.length === 0) renderWelcome();
+      drawer.style.transform = 'translate3d(0,0,0)';
+      drawer.style.opacity = '1';
+      drawer.style.pointerEvents = 'auto';
+      bubble.classList.add('is-hidden');
+      setTimeout(function () { input.focus(); }, 120);
+    } else {
+      drawer.style.transform = 'translate3d(100%,0,0)';
+      drawer.style.opacity = '0';
+      drawer.style.pointerEvents = 'none';
+      bubble.classList.remove('is-hidden');
+    }
   }
 
   function renderWelcome() {
     var w = el('div',
-      'background:#fff;border:1px solid #ECE7DE;border-radius:14px;padding:14px 16px;' +
-      'font-size:13px;line-height:1.5;color:#1F1F23;'
+      'background:var(--bw-bg-2);border:1px solid var(--bw-line-subtle);border-radius:var(--bw-r-lg);' +
+      'padding:14px 16px;font-size:13px;line-height:1.55;color:var(--bw-fg);' +
+      'animation:bw-pop-in var(--bw-dur-slow) var(--bw-ease) 80ms both;'
     );
-    var h = el('div', 'font-weight:700;margin-bottom:6px;color:#FF5E7E;', 'Ready when you are.');
-    var p = el('div', 'color:#6A6A72;',
+    var h = el('div', 'font-weight:600;margin-bottom:6px;color:var(--bw-accent);letter-spacing:-0.1px;', 'Ready when you are.');
+    var p = el('div', 'color:var(--bw-fg-muted);',
       'I can list boards, read/edit JSX, see tokens, and render any board to PNG. ' +
       'Try: "render og-card" or "show me the hello board source".');
     w.appendChild(h);
@@ -202,10 +297,10 @@ export const CHAT_UI_SCRIPT = String.raw`
     if (selectBanner) return;
     selectBanner = el('div',
       'position:fixed;top:14px;left:50%;transform:translateX(-50%);' +
-      'background:linear-gradient(135deg,#FF5E7E 0%,#E5345A 100%);color:#fff;' +
-      'padding:8px 16px;border-radius:999px;z-index:2147483646;' +
-      'font:600 12px ui-rounded,-apple-system,"SF Pro Rounded",system-ui,sans-serif;' +
-      'letter-spacing:0.3px;box-shadow:0 8px 20px rgba(229,52,90,0.28);' +
+      'background:var(--bw-accent);color:#fff;' +
+      'padding:8px 16px;border-radius:var(--bw-r-full);z-index:2147483646;' +
+      'font:600 11.5px var(--bw-font-sans);' +
+      'letter-spacing:0.3px;box-shadow:0 8px 22px rgba(0,47,167,0.30),0 0 0 1px rgba(12,10,8,0.08);' +
       'pointer-events:none;'
     );
     selectBanner.textContent = 'Select mode — click an element · Esc to cancel';
@@ -230,8 +325,8 @@ export const CHAT_UI_SCRIPT = String.raw`
       'z-index:2147483645',
       'transition:left 60ms ease,top 60ms ease,width 60ms ease,height 60ms ease',
       variant === 'pinned'
-        ? 'background:rgba(255,94,126,0.18);outline:2px solid #E5345A;'
-        : 'background:rgba(255,94,126,0.14);outline:2px dashed #FF5E7E;',
+        ? 'background:rgba(0,47,167,0.14);outline:2px solid #001F73;'
+        : 'background:rgba(30,64,240,0.10);outline:2px dashed #1E40F0;',
     ].join(';');
     var label = doc.createElement('div');
     label.className = '__bw-overlay-label';
@@ -239,7 +334,7 @@ export const CHAT_UI_SCRIPT = String.raw`
       'position:absolute',
       'top:-22px',
       'left:0',
-      'background:' + (variant === 'pinned' ? '#E5345A' : '#FF5E7E'),
+      'background:' + (variant === 'pinned' ? '#001F73' : '#1E40F0'),
       'color:#fff',
       'padding:2px 8px',
       'border-radius:4px 4px 4px 0',
@@ -417,15 +512,24 @@ export const CHAT_UI_SCRIPT = String.raw`
     };
   }
 
+  // Iframes are pointer-events:none by default so canvas pan works over
+  // boards. Pick/Tweak mode flips them on so clicks reach the board content.
+  function setIframesPickable(iframe, on) {
+    if (!iframe) return;
+    var frame = iframe.parentElement;
+    if (frame && frame.classList) frame.classList.toggle('bw-pick-on', !!on);
+  }
+
   function enterSelect() {
     if (state.selectMode) return;
     state.selectMode = true;
     showSelectBanner();
-    forEachSelectableDoc(function (doc) {
+    forEachSelectableDoc(function (doc, iframe) {
       doc.addEventListener('mousemove', onMouseMove, true);
       doc.addEventListener('click', onClick, true);
       try { doc.body.style.cursor = 'crosshair'; } catch (_) {}
-      attachedListeners.push({ doc: doc });
+      setIframesPickable(iframe, true);
+      attachedListeners.push({ doc: doc, iframe: iframe });
     });
   }
   function exitSelect() {
@@ -440,6 +544,7 @@ export const CHAT_UI_SCRIPT = String.raw`
         L.doc.removeEventListener('click', onClick, true);
         L.doc.body.style.cursor = '';
       } catch (_) {}
+      setIframesPickable(L.iframe, false);
     }
     attachedListeners = [];
   }
@@ -453,11 +558,12 @@ export const CHAT_UI_SCRIPT = String.raw`
     state.tweakMode = true;
     state.tweakCallback = cb;
     showTweakBanner();
-    forEachSelectableDoc(function (doc) {
+    forEachSelectableDoc(function (doc, iframe) {
       doc.addEventListener('mousemove', onMouseMove, true);
       doc.addEventListener('click', onClick, true);
       try { doc.body.style.cursor = 'crosshair'; } catch (_) {}
-      attachedListeners.push({ doc: doc });
+      setIframesPickable(iframe, true);
+      attachedListeners.push({ doc: doc, iframe: iframe });
     });
   }
   function exitTweak() {
@@ -473,6 +579,7 @@ export const CHAT_UI_SCRIPT = String.raw`
         L.doc.removeEventListener('click', onClick, true);
         L.doc.body.style.cursor = '';
       } catch (_) {}
+      setIframesPickable(L.iframe, false);
     }
     attachedListeners = [];
   }
@@ -481,10 +588,11 @@ export const CHAT_UI_SCRIPT = String.raw`
     if (tweakBanner) return;
     tweakBanner = el('div',
       'position:fixed;top:14px;left:50%;transform:translateX(-50%);' +
-      'background:#1F1F23;color:#fff;padding:8px 16px;border-radius:999px;z-index:2147483646;' +
-      'font:600 12px ui-rounded,-apple-system,"SF Pro Rounded",system-ui,sans-serif;' +
-      'letter-spacing:0.3px;box-shadow:0 8px 20px rgba(0,0,0,0.3);pointer-events:none;' +
-      'border:1px solid rgba(255,255,255,0.12);'
+      'background:var(--bw-bg-2);color:var(--bw-fg);padding:8px 16px;' +
+      'border-radius:var(--bw-r-full);z-index:2147483646;' +
+      'font:600 11.5px var(--bw-font-sans);' +
+      'letter-spacing:0.3px;box-shadow:var(--bw-sh-lg);pointer-events:none;' +
+      'border:1px solid var(--bw-line);'
     );
     tweakBanner.textContent = 'Tweak mode — click an element to get sliders · Esc to cancel';
     document.body.appendChild(tweakBanner);
@@ -520,8 +628,8 @@ export const CHAT_UI_SCRIPT = String.raw`
     if (att) {
       var preview = el('div',
         'max-width:80%;font-size:11px;color:rgba(255,255,255,0.95);' +
-        'background:#E5345A;padding:5px 10px;border-radius:10px;' +
-        'font-family:ui-monospace,Menlo,monospace;'
+        'background:var(--bw-accent-press);padding:5px 10px;border-radius:10px;' +
+        'font-family:var(--bw-font-mono);'
       );
       preview.textContent = '📎 <' + att.tag + '>' +
         (att.text ? ' "' + att.text.slice(0, 40) + (att.text.length > 40 ? '…' : '') + '"' : '') +
@@ -529,8 +637,10 @@ export const CHAT_UI_SCRIPT = String.raw`
       row.appendChild(preview);
     }
     var b = el('div',
-      'max-width:80%;background:#FF5E7E;color:#fff;padding:10px 14px;border-radius:16px;' +
-      'border-bottom-right-radius:4px;font-size:14px;white-space:pre-wrap;word-wrap:break-word;',
+      'max-width:84%;background:var(--bw-accent);color:#fff;padding:10px 14px;border-radius:var(--bw-r-lg);' +
+      'border-bottom-right-radius:var(--bw-r-xs);font-size:13.5px;line-height:1.5;' +
+      'white-space:pre-wrap;word-wrap:break-word;' +
+      'box-shadow:0 2px 10px rgba(0,47,167,0.24);',
       text
     );
     row.appendChild(b);
@@ -541,9 +651,10 @@ export const CHAT_UI_SCRIPT = String.raw`
   function makeAssistantBubble() {
     var row = el('div', 'display:flex;flex-direction:column;gap:8px;');
     var b = el('div',
-      'max-width:90%;background:#fff;border:1px solid #ECE7DE;color:#1F1F23;' +
-      'padding:10px 14px;border-radius:16px;border-bottom-left-radius:4px;' +
-      'font-size:14px;white-space:pre-wrap;word-wrap:break-word;'
+      'max-width:92%;background:var(--bw-bg-2);border:1px solid var(--bw-line-subtle);' +
+      'color:var(--bw-fg);padding:10px 14px;border-radius:var(--bw-r-lg);' +
+      'border-bottom-left-radius:var(--bw-r-xs);font-size:13.5px;line-height:1.55;' +
+      'white-space:pre-wrap;word-wrap:break-word;'
     );
     row.appendChild(b);
     list.appendChild(row);
@@ -552,19 +663,19 @@ export const CHAT_UI_SCRIPT = String.raw`
 
   function makeReviewBubble(files) {
     var wrap = el('div',
-      'align-self:flex-start;max-width:92%;background:#FFF8E6;border:1px solid #F3D98A;' +
-      'border-radius:14px;padding:10px 14px;color:#6B4A00;font-size:13px;' +
-      'line-height:1.45;'
+      'align-self:flex-start;max-width:94%;background:var(--bw-warn-soft);' +
+      'border:1px solid rgba(232,179,57,0.35);border-radius:var(--bw-r-md);' +
+      'padding:10px 14px;color:var(--bw-fg);font-size:13px;line-height:1.5;'
     );
-    var head = el('div', 'font-size:11px;font-weight:700;letter-spacing:0.4px;' +
-      'color:#8A6200;margin-bottom:6px;display:flex;align-items:center;gap:6px;');
-    var dot = el('span', 'width:8px;height:8px;border-radius:4px;background:#E5A400;' +
-      'display:inline-block;animation:bw-pulse 1.2s ease-in-out infinite;');
+    var head = el('div', 'font-size:10.5px;font-weight:600;letter-spacing:1.2px;text-transform:uppercase;' +
+      'color:var(--bw-warn-fg);margin-bottom:8px;display:flex;align-items:center;gap:8px;');
+    var dot = el('span', 'width:8px;height:8px;border-radius:var(--bw-r-full);background:var(--bw-warn);' +
+      'display:inline-block;animation:bw-pulse 1.4s ease-in-out infinite;flex-shrink:0;');
     head.appendChild(dot);
-    head.appendChild(document.createTextNode('REVIEW — ' + files.length + ' file' +
+    head.appendChild(document.createTextNode('Review — ' + files.length + ' file' +
       (files.length === 1 ? '' : 's') + ' edited'));
     wrap.appendChild(head);
-    var body = el('div', 'white-space:pre-wrap;word-wrap:break-word;color:#1F1F23;');
+    var body = el('div', 'white-space:pre-wrap;word-wrap:break-word;color:var(--bw-fg);');
     wrap.appendChild(body);
     list.appendChild(wrap);
     scrollDown();
@@ -573,33 +684,32 @@ export const CHAT_UI_SCRIPT = String.raw`
 
   function finalizeReviewBubble(rb, lgtm) {
     if (!rb) return;
-    // Freeze the pulsing dot + update header color.
     rb.dot.style.animation = 'none';
     if (lgtm) {
-      rb.dot.style.background = '#4FA85D';
-      rb.head.childNodes[1].nodeValue = 'REVIEW — LGTM';
-      rb.wrap.style.background = '#F1FBF3';
-      rb.wrap.style.borderColor = '#BDE3C6';
-      rb.head.style.color = '#2E6B3B';
+      rb.dot.style.background = 'var(--bw-success)';
+      rb.head.childNodes[1].nodeValue = 'Review — LGTM';
+      rb.wrap.style.background = 'var(--bw-success-soft)';
+      rb.wrap.style.borderColor = 'rgba(79,211,138,0.35)';
+      rb.head.style.color = 'var(--bw-success-fg)';
     } else {
-      rb.dot.style.background = '#E5345A';
-      rb.head.childNodes[1].nodeValue = 'REVIEW — ISSUES FOUND';
-      rb.wrap.style.background = '#FFF2F5';
-      rb.wrap.style.borderColor = '#F5BAC7';
-      rb.head.style.color = '#C62850';
+      rb.dot.style.background = 'var(--bw-danger)';
+      rb.head.childNodes[1].nodeValue = 'Review — Issues found';
+      rb.wrap.style.background = 'var(--bw-danger-soft)';
+      rb.wrap.style.borderColor = 'rgba(176,27,62,0.28)';
+      rb.head.style.color = 'var(--bw-danger-fg)';
     }
   }
 
   function makeFixNotice() {
     var notice = el('div',
       'align-self:flex-start;display:flex;align-items:center;gap:8px;' +
-      'font-size:11px;font-weight:700;letter-spacing:0.4px;color:#8A6200;' +
-      'padding:4px 10px;background:#FFF8E6;border:1px solid #F3D98A;' +
-      'border-radius:999px;'
+      'font-size:10.5px;font-weight:600;letter-spacing:1.2px;text-transform:uppercase;' +
+      'color:var(--bw-warn-fg);padding:5px 12px;background:var(--bw-warn-soft);' +
+      'border:1px solid rgba(232,179,57,0.35);border-radius:var(--bw-r-full);'
     );
-    var ar = el('span', 'font-size:12px;', '↻');
+    var ar = el('span', 'font-size:12px;letter-spacing:0;', '↻');
     notice.appendChild(ar);
-    notice.appendChild(document.createTextNode('AUTO-FIX — addressing review findings'));
+    notice.appendChild(document.createTextNode('Auto-fix — addressing review findings'));
     list.appendChild(notice);
     scrollDown();
     return notice;
@@ -607,15 +717,15 @@ export const CHAT_UI_SCRIPT = String.raw`
 
   function makeToolCard(name, input) {
     var card = el('div',
-      'align-self:flex-start;max-width:92%;background:#FAF7F2;border:1px solid #ECE7DE;' +
-      'border-radius:12px;padding:10px 12px;font-size:12px;color:#6A6A72;' +
-      'font-family:ui-monospace,SFMono-Regular,Menlo,monospace;'
+      'align-self:flex-start;max-width:94%;background:var(--bw-bg-0);border:1px solid var(--bw-line-subtle);' +
+      'border-radius:var(--bw-r-md);padding:10px 12px;font-size:11.5px;color:var(--bw-fg-muted);' +
+      'font-family:var(--bw-font-mono);'
     );
-    var head = el('div', 'font-weight:700;color:#1F1F23;margin-bottom:3px;', name);
+    var head = el('div', 'font-weight:600;color:var(--bw-fg);margin-bottom:4px;letter-spacing:0.1px;', name);
     card.appendChild(head);
     var preview = JSON.stringify(input || {});
     if (preview.length > 140) preview = preview.slice(0, 140) + '…';
-    var body = el('div', 'color:#6A6A72;word-break:break-word;', preview);
+    var body = el('div', 'color:var(--bw-fg-muted);word-break:break-word;opacity:0.85;', preview);
     card.appendChild(body);
     list.appendChild(card);
     return card;
@@ -623,8 +733,8 @@ export const CHAT_UI_SCRIPT = String.raw`
 
   function attachImage(card, b64, mime) {
     var img = el('img',
-      'display:block;margin-top:8px;max-width:100%;border-radius:10px;' +
-      'border:1px solid #ECE7DE;background:#fff;'
+      'display:block;margin-top:8px;max-width:100%;border-radius:var(--bw-r-sm);' +
+      'border:1px solid var(--bw-line-subtle);background:var(--bw-bg-2);'
     );
     img.src = 'data:' + (mime || 'image/png') + ';base64,' + b64;
     card.appendChild(img);
@@ -633,7 +743,7 @@ export const CHAT_UI_SCRIPT = String.raw`
 
   function markToolError(card, msg) {
     var e = el('div',
-      'margin-top:6px;color:#E5345A;font-weight:600;white-space:pre-wrap;',
+      'margin-top:6px;color:var(--bw-danger);font-weight:600;white-space:pre-wrap;font-family:var(--bw-font-mono);',
       'Error: ' + msg
     );
     card.appendChild(e);
@@ -641,7 +751,7 @@ export const CHAT_UI_SCRIPT = String.raw`
 
   function markToolOk(card, text) {
     if (!text) return;
-    var t = el('div', 'margin-top:6px;color:#1F1F23;white-space:pre-wrap;', text);
+    var t = el('div', 'margin-top:6px;color:var(--bw-fg);white-space:pre-wrap;', text);
     card.appendChild(t);
   }
 
@@ -649,20 +759,17 @@ export const CHAT_UI_SCRIPT = String.raw`
     requestAnimationFrame(function () { list.scrollTop = list.scrollHeight; });
   }
 
-  function submit() {
-    if (state.sending) return;
-    var text = input.value.trim();
-    if (!text) { input.focus(); return; }
-    input.value = '';
-    addUserBubble(text, state.attachment);
-
-    state.sending = true;
-    sendBtn.style.opacity = '0.5';
-    sendBtn.style.pointerEvents = 'none';
-    sendBtn.textContent = '…';
-
+  // Consume an SSE stream (from POST /api/chat or GET /api/chat/attach).
+  // Each invocation owns its own per-stream locals so concurrent reattach
+  // calls don't interfere with each other.
+  function consumeChatStream(resp) {
+    if (!resp.ok) {
+      return resp.text().then(function (t) {
+        throw new Error(t || ('HTTP ' + resp.status));
+      });
+    }
     var asst = null;
-    var toolCards = {};  // id -> DOM card
+    var toolCards = {};
     var thinkingEl = null;
     var reviewBubble = null;
 
@@ -670,17 +777,12 @@ export const CHAT_UI_SCRIPT = String.raw`
       if (thinkingEl) return;
       thinkingEl = el('div',
         'align-self:flex-start;display:flex;align-items:center;gap:8px;' +
-        'color:#9A9AA2;font-size:12px;padding:4px 2px;'
+        'color:var(--bw-fg-subtle);font-size:12px;padding:4px 2px;'
       );
       var dots = el('span',
-        'display:inline-block;width:8px;height:8px;border-radius:4px;' +
-        'background:#FF5E7E;animation:bw-pulse 1.2s ease-in-out infinite;'
+        'display:inline-block;width:8px;height:8px;border-radius:var(--bw-r-full);' +
+        'background:var(--bw-accent);animation:bw-pulse 1.4s ease-in-out infinite;'
       );
-      if (!document.getElementById('bw-chat-keyframes')) {
-        var kf = el('style'); kf.id = 'bw-chat-keyframes';
-        kf.textContent = '@keyframes bw-pulse { 0%,100%{opacity:0.3} 50%{opacity:1} }';
-        document.head.appendChild(kf);
-      }
       thinkingEl.appendChild(dots);
       thinkingEl.appendChild(document.createTextNode('Claude thinking…'));
       list.appendChild(thinkingEl);
@@ -691,73 +793,55 @@ export const CHAT_UI_SCRIPT = String.raw`
       thinkingEl = null;
     }
 
-    var sentAttachment = state.attachment;  // capture, then clear the chip
-    state.attachment = null;
-    clearPinnedOverlay();
-    renderAttachment();
+    var reader = resp.body.getReader();
+    var decoder = new TextDecoder();
+    var buf = '';
 
-    fetch('/api/chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        userMessage: text,
-        sessionId: state.sessionId,
-        attachment: sentAttachment,
-      }),
-    }).then(function (resp) {
-      if (!resp.ok) {
-        return resp.text().then(function (t) { throw new Error(t || ('HTTP ' + resp.status)); });
-      }
-      var reader = resp.body.getReader();
-      var decoder = new TextDecoder();
-      var buf = '';
-
-      function pump() {
-        return reader.read().then(function (step) {
-          if (step.done) return;
-          buf += decoder.decode(step.value, { stream: true });
-          var idx;
-          while ((idx = buf.indexOf('\n\n')) >= 0) {
-            var frame = buf.slice(0, idx);
-            buf = buf.slice(idx + 2);
-            handleFrame(frame);
-          }
-          return pump();
-        });
-      }
-
-      return pump();
-    }).catch(function (err) {
-      var row = el('div',
-        'align-self:flex-start;max-width:92%;background:#FFEEF2;border:1px solid #FFBBC8;' +
-        'color:#E5345A;padding:10px 14px;border-radius:14px;font-size:13px;' +
-        'white-space:pre-wrap;',
-        'Error: ' + (err && err.message ? err.message : String(err))
-      );
-      list.appendChild(row);
-      scrollDown();
-    }).finally(function () {
-      state.sending = false;
-      sendBtn.style.opacity = '1';
-      sendBtn.style.pointerEvents = 'auto';
-      sendBtn.textContent = 'Send';
-      input.focus();
-    });
+    function pump() {
+      return reader.read().then(function (step) {
+        if (step.done) return;
+        buf += decoder.decode(step.value, { stream: true });
+        var idx;
+        while ((idx = buf.indexOf('\n\n')) >= 0) {
+          var frame = buf.slice(0, idx);
+          buf = buf.slice(idx + 2);
+          handleFrame(frame);
+        }
+        return pump();
+      });
+    }
 
     function handleFrame(frame) {
       var lines = frame.split('\n');
+      var id = '';
       var event = '';
       var data = '';
       for (var i = 0; i < lines.length; i++) {
         var line = lines[i];
-        if (line.indexOf('event:') === 0) event = line.slice(6).trim();
+        if (line.indexOf('id:') === 0) id = line.slice(3).trim();
+        else if (line.indexOf('event:') === 0) event = line.slice(6).trim();
         else if (line.indexOf('data:') === 0) data += line.slice(5).trim();
       }
-      if (!event || !data) return;
+      if (id) {
+        var n = parseInt(id, 10);
+        // lastSeq tracks the LIVE (currently-running) job only. Replay of
+        // earlier completed jobs during restore shouldn't clobber it.
+        if (!isNaN(n) && state.activeJobId && n > state.lastSeq) state.lastSeq = n;
+      }
+      if (!event || !data) { saveStateSoon(); return; }
       var payload;
       try { payload = JSON.parse(data); } catch (e) { return; }
 
-      if (event === 'session') {
+      if (event === 'job') {
+        if (state.recentJobs.indexOf(payload.jobId) < 0) {
+          recordNewJob(payload.jobId);
+        } else {
+          // Reattach replays the 'job' event; id already recorded.
+          state.activeJobId = payload.jobId;
+        }
+      } else if (event === 'user_message') {
+        addUserBubble(payload.text, payload.attachment);
+      } else if (event === 'session') {
         state.sessionId = payload.sessionId;
         showThinking();
       } else if (event === 'text') {
@@ -765,7 +849,7 @@ export const CHAT_UI_SCRIPT = String.raw`
         if (!asst) asst = makeAssistantBubble();
         asst.text.appendChild(document.createTextNode(payload.text));
         scrollDown();
-        showThinking();  // keep pulsing between chunks — hide on end
+        showThinking();
       } else if (event === 'tool_use') {
         hideThinking();
         var card = makeToolCard(payload.name, payload.input);
@@ -789,10 +873,9 @@ export const CHAT_UI_SCRIPT = String.raw`
         reviewBubble.body.appendChild(document.createTextNode(payload.text));
         scrollDown();
       } else if (event === 'review_tool_use') {
-        // Minimal inline hint — don't flood the review bubble with full cards.
         if (reviewBubble) {
           var hint2 = el('div',
-            'font-size:11px;color:#8A6200;font-family:ui-monospace,Menlo,monospace;' +
+            'font-size:11px;color:var(--bw-warn-fg);font-family:var(--bw-font-mono);' +
             'margin-top:4px;opacity:0.8;',
             '→ ' + payload.name + (payload.input && payload.input.command
               ? ' ' + String(payload.input.command).slice(0, 60)
@@ -813,24 +896,136 @@ export const CHAT_UI_SCRIPT = String.raw`
         asst = null;
         if (payload && payload.turns) {
           var meta = el('div',
-            'font-size:10px;color:#9A9AA2;align-self:flex-start;margin-top:-4px;',
+            'font-size:10.5px;color:var(--bw-fg-subtle);align-self:flex-start;margin-top:-2px;' +
+            'font-family:var(--bw-font-mono);letter-spacing:0.2px;',
             payload.turns + ' turn' + (payload.turns === 1 ? '' : 's') +
               ' · ' + ((payload.duration_ms / 1000).toFixed(1)) + 's'
           );
           list.appendChild(meta);
         }
+        clearActiveJobMarker();
       } else if (event === 'error') {
         hideThinking();
         var er = el('div',
-          'align-self:flex-start;max-width:92%;background:#FFEEF2;border:1px solid #FFBBC8;' +
-          'color:#E5345A;padding:10px 14px;border-radius:14px;font-size:13px;' +
+          'align-self:flex-start;max-width:94%;background:var(--bw-danger-soft);' +
+          'border:1px solid rgba(176,27,62,0.28);' +
+          'color:var(--bw-danger-fg);padding:10px 14px;border-radius:var(--bw-r-md);font-size:13px;' +
           'white-space:pre-wrap;',
           'Error: ' + payload.message
         );
         list.appendChild(er);
         scrollDown();
+        clearActiveJobMarker();
       }
+      saveStateSoon();
     }
+
+    return pump().finally(function () {
+      hideThinking();
+    });
   }
+
+  function showStreamError(err) {
+    var row = el('div',
+      'align-self:flex-start;max-width:94%;background:var(--bw-danger-soft);' +
+      'border:1px solid rgba(176,27,62,0.28);' +
+      'color:var(--bw-danger-fg);padding:10px 14px;border-radius:var(--bw-r-md);font-size:13px;' +
+      'white-space:pre-wrap;',
+      'Error: ' + (err && err.message ? err.message : String(err))
+    );
+    list.appendChild(row);
+    scrollDown();
+    clearActiveJobMarker();
+  }
+
+  function finishSendButton() {
+    state.sending = false;
+    sendBtn.style.opacity = '1';
+    sendBtn.style.pointerEvents = 'auto';
+    sendBtn.textContent = 'Send';
+    if (state.open) input.focus();
+  }
+
+  function submit() {
+    if (state.sending) return;
+    var text = input.value.trim();
+    if (!text) { input.focus(); return; }
+    input.value = '';
+
+    state.sending = true;
+    sendBtn.style.opacity = '0.5';
+    sendBtn.style.pointerEvents = 'none';
+    sendBtn.textContent = '…';
+
+    var sentAttachment = state.attachment;
+    state.attachment = null;
+    clearPinnedOverlay();
+    renderAttachment();
+
+    // Note: the user bubble is NOT rendered locally here. The server emits a
+    // 'user_message' SSE event as the second frame, and consumeChatStream
+    // renders the bubble from that — ensuring reattach after F5 rebuilds it
+    // the same way.
+    fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userMessage: text,
+        sessionId: state.sessionId,
+        attachment: sentAttachment,
+      }),
+    }).then(consumeChatStream)
+      .catch(showStreamError)
+      .finally(finishSendButton);
+  }
+
+  // Replay one job's event buffer from the server, rebuilding its bubbles.
+  // Completed jobs' streams end on their own; the in-flight job's stream
+  // stays open and continues streaming live events.
+  function attachJob(jobId, since) {
+    return fetch('/api/chat/attach?jobId=' + encodeURIComponent(jobId) +
+                 '&since=' + (since | 0), { method: 'GET' })
+      .then(function (resp) {
+        if (resp.status === 404) {
+          // Expired — drop from recentJobs so we don't keep asking.
+          var idx = state.recentJobs.indexOf(jobId);
+          if (idx >= 0) state.recentJobs.splice(idx, 1);
+          saveStateSoon();
+          return;
+        }
+        return consumeChatStream(resp);
+      })
+      .catch(function (err) {
+        console.warn('[boardwright] attach', jobId, 'failed:', err);
+      });
+  }
+
+  // After a page reload, replay each recent job's transcript from the server,
+  // in order. The last one (if active) keeps streaming.
+  function restoreRecentJobs() {
+    if (!state.recentJobs.length) return Promise.resolve();
+    state.sending = true;
+    sendBtn.style.opacity = '0.5';
+    sendBtn.style.pointerEvents = 'none';
+    sendBtn.textContent = '…';
+    var ids = state.recentJobs.slice();
+    return ids.reduce(function (p, id) {
+      return p.then(function () { return attachJob(id, 0); });
+    }, Promise.resolve()).finally(finishSendButton);
+  }
+
+  (function restore() {
+    var saved = loadSavedState();
+    if (!saved) return;
+    if (saved.sessionId) state.sessionId = saved.sessionId;
+    if (typeof saved.lastSeq === 'number') state.lastSeq = saved.lastSeq;
+    if (saved.activeJobId) state.activeJobId = saved.activeJobId;
+    if (Array.isArray(saved.recentJobs)) state.recentJobs = saved.recentJobs.slice(0, MAX_RECENT_JOBS);
+    if (saved.open) {
+      state.open = false; // flip so toggle() turns it on
+      toggle();
+    }
+    if (state.recentJobs.length) restoreRecentJobs();
+  })();
 })();
 `;

@@ -13,6 +13,18 @@ import { runRemove } from "./commands/remove.js";
 import { runRename } from "./commands/rename.js";
 import { runResize } from "./commands/resize.js";
 import { runHandoff } from "./commands/handoff.js";
+import {
+  runSkillsInstall,
+  runSkillsList,
+  runSkillsCatalog,
+} from "./commands/skills.js";
+import {
+  runDesignAdd,
+  runDesignCatalog,
+  runDesignList,
+  runDesignNew,
+  runDesignRemove,
+} from "./commands/design.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(
@@ -32,9 +44,14 @@ program
   .command("init")
   .argument("[dir]", "Target directory (defaults to current)", ".")
   .option("--force", "Overwrite existing files")
+  .option("--no-skills", "Skip installing curated UI/UX skills")
   .description("Scaffold a new canvas project")
-  .action(async (dir: string, opts: { force?: boolean }) => {
-    await runInit({ dir, force: !!opts.force });
+  .action(async (dir: string, opts: { force?: boolean; skills?: boolean }) => {
+    await runInit({
+      dir,
+      force: !!opts.force,
+      skipSkills: opts.skills === false,
+    });
   });
 
 program
@@ -51,7 +68,11 @@ program
   .option("-b, --board <name>", "Render only a specific board")
   .option("-o, --out <dir>", "Output directory")
   .option("-s, --scale <number>", "Device scale factor (1 or 2)", "1")
-  .option("--port <port>", "Port to use for the transient server", "8765")
+  .option(
+    "--port <port>",
+    "Port for the transient server (0 = OS picks a free port)",
+    "0",
+  )
   .description("Capture board(s) to PNG via Playwright")
   .action(
     async (opts: {
@@ -143,7 +164,11 @@ program
   .argument("<name>", "Board name")
   .option("-o, --out <dir>", "Output directory root (default ./out/handoff)")
   .option("-s, --scale <number>", "Render scale factor (1 or 2)", "1")
-  .option("--port <port>", "Port for the transient server", "8765")
+  .option(
+    "--port <port>",
+    "Port for the transient server (0 = OS picks a free port)",
+    "0",
+  )
   .option("--target <desc>", "Short description of the target (e.g. 'SwiftUI Home screen')")
   .description("Package a board as a Claude Code handoff bundle (jsx + tokens + png + prompt)")
   .action(
@@ -169,6 +194,81 @@ program
   .option("--remove", "Remove the stored key")
   .action(async (opts: { key?: string; show?: boolean; remove?: boolean }) => {
     await runAuth(opts);
+  });
+
+const skills = program
+  .command("skills")
+  .description("Manage agent skills that steer the chat drawer");
+
+skills
+  .command("install")
+  .argument("[names...]", "Skill names to install (defaults to curated set)")
+  .description("Install curated UI/UX skills into ./.claude/skills/ via npx")
+  .action(async (names: string[]) => {
+    await runSkillsInstall({ names });
+  });
+
+skills
+  .command("list")
+  .description("List skills installed under ./.claude/skills/")
+  .action(async () => {
+    await runSkillsList();
+  });
+
+skills
+  .command("catalog")
+  .description("Show the curated skill catalog")
+  .action(async () => {
+    await runSkillsCatalog();
+  });
+
+const design = program
+  .command("design-system")
+  .alias("ds")
+  .description(
+    "Manage DESIGN.md files under ./design-systems/ (import curated or scaffold custom)",
+  );
+
+design
+  .command("catalog")
+  .description("List the curated DESIGN.md templates from awesome-design-md")
+  .action(async () => {
+    await runDesignCatalog();
+  });
+
+design
+  .command("add")
+  .argument("<slug>", "Catalog slug (e.g. linear.app, stripe, notion)")
+  .option("--force", "Overwrite an existing DESIGN.md")
+  .description("Import a curated DESIGN.md into ./design-systems/<slug>/")
+  .action(async (slug: string, opts: { force?: boolean }) => {
+    await runDesignAdd({ slug, force: !!opts.force });
+  });
+
+design
+  .command("new")
+  .argument("<name>", "Custom design system name (kebab-case or dotted)")
+  .option("--force", "Overwrite an existing DESIGN.md")
+  .description(
+    "Scaffold a blank DESIGN.md at ./design-systems/<name>/DESIGN.md",
+  )
+  .action(async (name: string, opts: { force?: boolean }) => {
+    await runDesignNew({ name, force: !!opts.force });
+  });
+
+design
+  .command("list")
+  .description("List DESIGN.md files installed under ./design-systems/")
+  .action(async () => {
+    await runDesignList();
+  });
+
+design
+  .command("remove")
+  .argument("<name>", "Design system directory to delete")
+  .description("Delete ./design-systems/<name>/")
+  .action(async (name: string) => {
+    await runDesignRemove({ name });
   });
 
 program

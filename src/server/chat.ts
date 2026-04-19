@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { randomBytes } from "node:crypto";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 
 export interface ChatContext {
@@ -52,30 +53,23 @@ function formatAttachedPrompt(userMessage: string, a: SelectedElement): string {
 
 const MAIN_SYSTEM_APPEND =
   "You are embedded in a Boardwright canvas — a zero-build React/JSX design tool. " +
-  "Boards live under boards/, tokens under tokens/tokens.json, and the dev server is " +
-  "already running. Typical loop: Read the relevant JSX → Edit it → run " +
-  "`boardwright render --board <name>` to produce a PNG under out/ → Read the PNG " +
-  "to see the pixels → iterate. Be terse. Lead with the change, not the explanation.\n\n" +
-  "BOARD OPERATIONS: For creating, copying, removing, renaming, or resizing boards, " +
-  "ALWAYS use the Boardwright CLI via Bash — do NOT edit boardwright.config.js or " +
-  "write board JSX files manually. These commands are deterministic and cheap (one " +
-  "Bash call vs. several Read/Edit):\n" +
-  "  boardwright add <name> [--width N] [--height N] [--from <existing>]\n" +
-  "  boardwright duplicate <src> <dst>\n" +
-  "  boardwright remove <name>\n" +
-  "  boardwright rename <old> <new>\n" +
-  "  boardwright resize <name> <WxH>\n" +
-  "  boardwright handoff <name> [--target <desc>]   # → ./out/handoff/<name>/ (jsx+tokens+png+prompt)\n" +
-  "Only hand-edit a board's JSX when restructuring its contents — that is where LLM " +
-  "judgment is actually needed.\n\n" +
-  "LIVE CONTROLS: A board can expose window.BOARD_CONTROLS = { key: { label, type, ... } } " +
-  "and read window.BOARD_PARAMS for current values. Supported types: range, number, color, " +
-  "text, boolean, select (with options). When the user asks to 'make this tweakable' or 'add " +
-  "a slider for X', add it to the board's BOARD_CONTROLS — do not build a separate tool. The " +
-  "overview's side panel renders the controls automatically.";
+  "Be terse. Lead with the change, not the explanation.\n\n" +
+  "Consult the agent skills that ship with this canvas — they are the authoritative " +
+  "reference, not your training data:\n" +
+  "  • `boardwright-system` — how the canvas works, the CLI, window.* globals, BOARD_CONTROLS, JSX well-formedness.\n" +
+  "  • `boardwright-tokens` — token discipline (T.color.*, T.space[*], T.radius.*, T.shadow.*, T.font.*). Never hardcode colors, spacing, radius, shadows, or fonts.\n" +
+  "  • `frontend-design` — aesthetic direction (install via `boardwright skills install` if missing).\n" +
+  "  • `web-design-guidelines` — UI/UX/a11y audit rules.\n" +
+  "  • `ui-ux-pro-max` — palettes, font pairings, UI styles, UX heuristics.\n\n" +
+  "If `design-systems/<name>/DESIGN.md` files exist, they are authoritative style guides for their named brand/system. " +
+  "Before styling, check which DESIGN.md the user wants applied (or ask), read it, and honor its palette/typography/components. " +
+  "Reconcile the DESIGN.md palette with `tokens/tokens.json` rather than hardcoding hexes.\n\n" +
+  "Typical loop: Read the relevant JSX → Edit it → run `boardwright render --board <name>` " +
+  "→ Read the PNG → iterate.";
 
 const REVIEW_SYSTEM_APPEND =
   "You are a READ-ONLY design reviewer embedded in a Boardwright canvas.\n\n" +
+  "If the review touches styling, consult the `boardwright-tokens` skill for the token rules.\n\n" +
   "The main agent has just attempted a user request and edited JSX. Your job is to " +
   "verify the outcome matches the user's intent — nothing more.\n\n" +
   "WORKFLOW:\n" +
@@ -112,6 +106,126 @@ function isReviewableEdit(filePath: string): boolean {
     p.endsWith(".svg")
   );
 }
+
+// ---------------------------------------------------------------------------
+// Job registry
+//
+// A "job" = one POST /api/chat invocation = main turn (+ optional review + fix).
+// Jobs live independently of the HTTP connection: when the browser refreshes
+// mid-run, the backing Claude Agent SDK query keeps going, and events continue
+// to be buffered into `job.events`. A new GET /api/chat/attach?jobId=X&since=N
+// replays missed events and then streams live ones so the user's chat drawer
+// can pick up where it left off after F5 or a full-reload.
+// ---------------------------------------------------------------------------
+
+interface JobEvent {
+  seq: number;
+  event: string;
+  data: unknown;
+}
+
+interface Job {
+  id: string;
+  createdAt: number;
+  completedAt: number | null;
+  events: JobEvent[];
+  activeRes: ServerResponse | null;
+  aborted: boolean;
+  sessionId: string | null;
+  finished: boolean;
+  finishedPromise: Promise<void>;
+  resolveFinished: () => void;
+}
+
+const jobs = new Map<string, Job>();
+// Keep finished jobs around long enough that a user can still attach after
+// a refresh — 15 min is plenty for a single design turn.
+const JOB_TTL_MS = 15 * 60 * 1000;
+
+const gcTimer = setInterval(() => {
+  const now = Date.now();
+  for (const [id, job] of jobs) {
+    if (job.finished && job.completedAt && now - job.completedAt > JOB_TTL_MS) {
+      jobs.delete(id);
+    }
+  }
+}, 60_000);
+gcTimer.unref();
+
+function createJob(): Job {
+  let resolveFinished: () => void = () => {};
+  const finishedPromise = new Promise<void>((r) => {
+    resolveFinished = r;
+  });
+  return {
+    id: randomBytes(9).toString("base64url"),
+    createdAt: Date.now(),
+    completedAt: null,
+    events: [],
+    activeRes: null,
+    aborted: false,
+    sessionId: null,
+    finished: false,
+    finishedPromise,
+    resolveFinished,
+  };
+}
+
+function writeSseFrame(res: ServerResponse, ev: JobEvent): void {
+  if (res.writableEnded || res.destroyed) return;
+  try {
+    res.write(`id: ${ev.seq}\n`);
+    res.write(`event: ${ev.event}\n`);
+    res.write(`data: ${JSON.stringify(ev.data)}\n\n`);
+  } catch {
+    /* swallow — activeRes will be cleared by the req.close handler */
+  }
+}
+
+function appendEvent(job: Job, event: string, data: unknown): void {
+  const seq = job.events.length + 1;
+  const ev: JobEvent = { seq, event, data };
+  job.events.push(ev);
+  if (job.activeRes) writeSseFrame(job.activeRes, ev);
+}
+
+function attachRes(job: Job, res: ServerResponse, sinceSeq: number): void {
+  // Replay everything the client missed before becoming the live target.
+  // Replaying first (and only then setting activeRes) avoids duplicate writes
+  // if live events arrive during the replay loop — new events appended during
+  // replay go into the buffer, and since activeRes is still null they won't
+  // double-write; they'll be picked up at the tail of the for-loop because
+  // we index by length each iteration.
+  for (let i = 0; i < job.events.length; i++) {
+    const ev = job.events[i]!;
+    if (ev.seq > sinceSeq) writeSseFrame(res, ev);
+  }
+  job.activeRes = res;
+}
+
+function detachRes(job: Job, res: ServerResponse): void {
+  if (job.activeRes === res) job.activeRes = null;
+}
+
+function finishJob(job: Job): void {
+  if (job.finished) return;
+  job.finished = true;
+  job.completedAt = Date.now();
+  job.resolveFinished();
+  // Close any live stream — the client's SSE reader will see end-of-body.
+  if (job.activeRes && !job.activeRes.writableEnded) {
+    try {
+      job.activeRes.end();
+    } catch {
+      /* ignore */
+    }
+  }
+  job.activeRes = null;
+}
+
+// ---------------------------------------------------------------------------
+// Per-turn SDK driver
+// ---------------------------------------------------------------------------
 
 interface TurnOutput {
   sessionId: string | null;
@@ -167,6 +281,11 @@ async function runTurn(opts: RunTurnOpts): Promise<TurnOutput> {
         preset: "claude_code",
         append: opts.systemAppend,
       },
+      // Load the canvas project's .claude/ directory so SKILL.md files under
+      // .claude/skills/* become available to the agent. The bundled
+      // boardwright-system and boardwright-tokens skills are scaffolded by
+      // `boardwright init`; users can install more with `boardwright skills install`.
+      settingSources: ["project"],
       permissionMode: "bypassPermissions",
       maxTurns: 30,
       resume: opts.resumeId,
@@ -303,6 +422,189 @@ async function runTurn(opts: RunTurnOpts): Promise<TurnOutput> {
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// Job orchestration — runs the main/review/fix triad without being coupled to
+// any particular HTTP response. Events are appended to the job; whatever
+// response is currently attached streams them live, and future attaches can
+// replay from the buffer.
+// ---------------------------------------------------------------------------
+
+interface RunJobInput {
+  userMessage: string;
+  resumeId: string | undefined;
+  attachment: SelectedElement | null;
+  cwd: string;
+}
+
+async function runJob(job: Job, input: RunJobInput): Promise<void> {
+  const reqId = job.id.slice(0, 6);
+  const mainPrompt = input.attachment
+    ? formatAttachedPrompt(input.userMessage, input.attachment)
+    : input.userMessage;
+  const startedAt = Date.now();
+
+  const send = (event: string, data: unknown): void => {
+    appendEvent(job, event, data);
+  };
+  const isAborted = (): boolean => job.aborted;
+
+  try {
+    // ---------- MAIN TURN ----------
+    const main = await runTurn({
+      prompt: mainPrompt,
+      resumeId: input.resumeId,
+      systemAppend: MAIN_SYSTEM_APPEND,
+      cwd: input.cwd,
+      reqId,
+      label: "main",
+      events: {
+        session: "session",
+        text: "text",
+        toolUse: "tool_use",
+        toolResult: "tool_result",
+      },
+      send,
+      isAborted,
+    });
+
+    if (main.sessionId) job.sessionId = main.sessionId;
+    if (main.aborted) return;
+    if (main.errored) {
+      send("error", { message: main.errored });
+      return;
+    }
+
+    const shouldReview = main.editedFiles.size > 0;
+    if (!shouldReview) {
+      send("end", {
+        subtype: main.subtype,
+        turns: main.turns,
+        cost_usd: main.costUsd,
+        duration_ms: main.durationMs,
+        result: main.finalText,
+      });
+      return;
+    }
+
+    // ---------- REVIEW TURN (read-only) ----------
+    const editedList = [...main.editedFiles];
+    const reviewPrompt =
+      `Review the main agent's work.\n\n` +
+      `Original user request:\n"""${input.userMessage}"""\n\n` +
+      `Files the main agent edited:\n${editedList.map((f) => `- ${f}`).join("\n")}\n\n` +
+      `Now run the review workflow and output LGTM or issues per the system prompt.`;
+
+    send("review_start", { files: editedList });
+
+    const review = await runTurn({
+      prompt: reviewPrompt,
+      systemAppend: REVIEW_SYSTEM_APPEND,
+      cwd: input.cwd,
+      reqId,
+      label: "review",
+      events: {
+        text: "review_text",
+        toolUse: "review_tool_use",
+      },
+      send,
+      isAborted,
+    });
+
+    if (review.aborted) return;
+    if (review.errored) {
+      send("review_end", { lgtm: true, summary: "(review errored, skipping fix)" });
+      send("end", {
+        subtype: main.subtype,
+        turns: main.turns,
+        cost_usd: main.costUsd,
+        duration_ms: main.durationMs,
+        result: main.finalText,
+      });
+      return;
+    }
+
+    const verdict = (review.finalText ?? "").trim();
+    const lgtm = /^\s*LGTM\s*\.?\s*$/i.test(verdict);
+    send("review_end", {
+      lgtm,
+      summary: verdict,
+      turns: review.turns,
+      duration_ms: review.durationMs,
+      cost_usd: review.costUsd,
+    });
+
+    if (lgtm) {
+      send("end", {
+        subtype: main.subtype,
+        turns: main.turns,
+        cost_usd: main.costUsd + review.costUsd,
+        duration_ms: Date.now() - startedAt,
+        result: main.finalText,
+      });
+      return;
+    }
+
+    // ---------- FIX TURN (capped at 1 iteration) ----------
+    const fixPrompt =
+      `An independent reviewer inspected your last changes and flagged these issues:\n\n` +
+      `${verdict}\n\n` +
+      `Fix each one now. Re-render the affected board after editing so the pixels reflect the fix. Be terse.`;
+
+    send("fix_start", {});
+
+    const fix = await runTurn({
+      prompt: fixPrompt,
+      resumeId: main.sessionId ?? input.resumeId,
+      systemAppend: FIX_SYSTEM_APPEND,
+      cwd: input.cwd,
+      reqId,
+      label: "fix",
+      events: {
+        text: "text",
+        toolUse: "tool_use",
+        toolResult: "tool_result",
+      },
+      send,
+      isAborted,
+    });
+
+    if (fix.aborted) return;
+    if (fix.errored) {
+      send("error", { message: fix.errored });
+      return;
+    }
+
+    send("end", {
+      subtype: fix.subtype ?? main.subtype,
+      turns: main.turns + review.turns + fix.turns,
+      cost_usd: main.costUsd + review.costUsd + fix.costUsd,
+      duration_ms: Date.now() - startedAt,
+      result: fix.finalText || main.finalText,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.warn(`[chat ${reqId}] fatal:`, message);
+    appendEvent(job, "error", { message });
+  } finally {
+    console.log(`[chat ${reqId}] done after ${Date.now() - startedAt}ms`);
+    finishJob(job);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// HTTP handlers
+// ---------------------------------------------------------------------------
+
+function writeSseHeaders(res: ServerResponse): void {
+  res.writeHead(200, {
+    "Content-Type": "text/event-stream",
+    "Cache-Control": "no-cache",
+    Connection: "keep-alive",
+    "X-Accel-Buffering": "no",
+  });
+  res.write(": connected\n\n");
+}
+
 export async function handleChatRequest(
   req: IncomingMessage,
   res: ServerResponse,
@@ -352,186 +654,125 @@ export async function handleChatRequest(
       ? parsed.attachment
       : null;
 
-  const mainPrompt = attachment
-    ? formatAttachedPrompt(userMessage, attachment)
-    : userMessage;
+  const job = createJob();
+  jobs.set(job.id, job);
 
-  res.writeHead(200, {
-    "Content-Type": "text/event-stream",
-    "Cache-Control": "no-cache",
-    Connection: "keep-alive",
-    "X-Accel-Buffering": "no",
+  writeSseHeaders(res);
+  // Announce the jobId BEFORE any other events so the client persists it
+  // immediately. The user_message event comes right after so reattach can
+  // rebuild the user bubble — the UI never renders its own local copy.
+  appendEvent(job, "job", { jobId: job.id });
+  appendEvent(job, "user_message", {
+    text: userMessage,
+    attachment,
   });
-  res.write(": connected\n\n");
+  attachRes(job, res, 0);
 
-  const reqId = Math.random().toString(36).slice(2, 8);
   console.log(
-    `[chat ${reqId}] POST /api/chat user=${JSON.stringify(userMessage).slice(0, 80)} resume=${resumeId ?? "-"} attach=${attachment ? attachment.tag : "-"}`,
+    `[chat ${job.id.slice(0, 6)}] POST /api/chat user=${JSON.stringify(userMessage).slice(0, 80)} resume=${resumeId ?? "-"} attach=${attachment ? attachment.tag : "-"}`,
   );
 
-  let clientAborted = false;
   req.on("close", () => {
-    clientAborted = true;
+    detachRes(job, res);
+    // Deliberately do NOT abort the job — keep running so the user can
+    // reattach after a page refresh.
   });
-  const isAborted = () => clientAborted;
 
-  const send = (event: string, data: unknown): void => {
-    res.write(`event: ${event}\n`);
-    res.write(`data: ${JSON.stringify(data)}\n\n`);
-  };
-
-  const startedAt = Date.now();
-  try {
-    // ---------- MAIN TURN ----------
-    const main = await runTurn({
-      prompt: mainPrompt,
-      resumeId,
-      systemAppend: MAIN_SYSTEM_APPEND,
-      cwd: ctx.cwd,
-      reqId,
-      label: "main",
-      events: {
-        session: "session",
-        text: "text",
-        toolUse: "tool_use",
-        toolResult: "tool_result",
-      },
-      send,
-      isAborted,
-    });
-
-    if (main.aborted) return;
-    if (main.errored) {
-      send("error", { message: main.errored });
-      return;
-    }
-
-    // Decide whether to review: main must have edited at least one reviewable file.
-    const shouldReview = main.editedFiles.size > 0;
-
-    if (!shouldReview) {
-      send("end", {
-        subtype: main.subtype,
-        turns: main.turns,
-        cost_usd: main.costUsd,
-        duration_ms: main.durationMs,
-        result: main.finalText,
-      });
-      return;
-    }
-
-    // ---------- REVIEW TURN (read-only) ----------
-    const editedList = [...main.editedFiles];
-    const reviewPrompt =
-      `Review the main agent's work.\n\n` +
-      `Original user request:\n"""${userMessage}"""\n\n` +
-      `Files the main agent edited:\n${editedList.map((f) => `- ${f}`).join("\n")}\n\n` +
-      `Now run the review workflow and output LGTM or issues per the system prompt.`;
-
-    send("review_start", { files: editedList });
-
-    const review = await runTurn({
-      prompt: reviewPrompt,
-      // No resume — fresh session so review doesn't see main's context verbatim.
-      systemAppend: REVIEW_SYSTEM_APPEND,
-      cwd: ctx.cwd,
-      reqId,
-      label: "review",
-      events: {
-        // No session event — UI keeps the main sessionId.
-        text: "review_text",
-        toolUse: "review_tool_use",
-        // No tool_result — keep the review bubble terse; internal reads stay server-side.
-      },
-      send,
-      isAborted,
-    });
-
-    if (review.aborted) return;
-    if (review.errored) {
-      send("review_end", { lgtm: true, summary: "(review errored, skipping fix)" });
-      send("end", {
-        subtype: main.subtype,
-        turns: main.turns,
-        cost_usd: main.costUsd,
-        duration_ms: main.durationMs,
-        result: main.finalText,
-      });
-      return;
-    }
-
-    const verdict = (review.finalText ?? "").trim();
-    const lgtm = /^\s*LGTM\s*\.?\s*$/i.test(verdict);
-    send("review_end", {
-      lgtm,
-      summary: verdict,
-      turns: review.turns,
-      duration_ms: review.durationMs,
-      cost_usd: review.costUsd,
-    });
-
-    if (lgtm) {
-      send("end", {
-        subtype: main.subtype,
-        turns: main.turns,
-        cost_usd: main.costUsd + review.costUsd,
-        duration_ms: Date.now() - startedAt,
-        result: main.finalText,
-      });
-      return;
-    }
-
-    // ---------- FIX TURN (capped at 1 iteration) ----------
-    // Resume the main session so the fix turn has full context of what was
-    // attempted and can reference previous Reads / diffs.
-    const fixPrompt =
-      `An independent reviewer inspected your last changes and flagged these issues:\n\n` +
-      `${verdict}\n\n` +
-      `Fix each one now. Re-render the affected board after editing so the pixels reflect the fix. Be terse.`;
-
-    send("fix_start", {});
-
-    const fix = await runTurn({
-      prompt: fixPrompt,
-      resumeId: main.sessionId ?? resumeId,
-      systemAppend: FIX_SYSTEM_APPEND,
-      cwd: ctx.cwd,
-      reqId,
-      label: "fix",
-      events: {
-        // session event intentionally omitted — UI keeps main's sessionId
-        // (resumed session keeps same id anyway).
-        text: "text",
-        toolUse: "tool_use",
-        toolResult: "tool_result",
-      },
-      send,
-      isAborted,
-    });
-
-    if (fix.aborted) return;
-    if (fix.errored) {
-      send("error", { message: fix.errored });
-      return;
-    }
-
-    send("end", {
-      subtype: fix.subtype ?? main.subtype,
-      turns: main.turns + review.turns + fix.turns,
-      cost_usd: main.costUsd + review.costUsd + fix.costUsd,
-      duration_ms: Date.now() - startedAt,
-      result: fix.finalText || main.finalText,
-    });
-  } catch (err) {
+  // Kick off the work, detached from the request lifecycle.
+  runJob(job, { userMessage, resumeId, attachment, cwd: ctx.cwd }).catch((err) => {
+    console.warn(`[chat ${job.id.slice(0, 6)}] runJob threw:`, err);
     const message = err instanceof Error ? err.message : String(err);
-    console.warn(`[chat ${reqId}] fatal:`, message);
+    appendEvent(job, "error", { message });
+    finishJob(job);
+  });
+
+  // Keep the handler alive while the job runs OR until the client disconnects;
+  // whichever comes first.
+  await Promise.race([
+    job.finishedPromise,
+    new Promise<void>((resolve) => {
+      req.once("close", () => resolve());
+    }),
+  ]);
+  if (!res.writableEnded) {
     try {
-      send("error", { message });
+      res.end();
     } catch {
       /* ignore */
     }
-  } finally {
-    console.log(`[chat ${reqId}] done after ${Date.now() - startedAt}ms`);
-    res.end();
+  }
+}
+
+export async function handleChatAttachRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
+  if (req.method !== "GET") {
+    res.statusCode = 405;
+    res.end("Method Not Allowed");
+    return;
+  }
+  const url = new URL(req.url ?? "/", "http://localhost");
+  const jobId = url.searchParams.get("jobId") ?? "";
+  const sinceRaw = url.searchParams.get("since") ?? "0";
+  const sinceSeq = Math.max(0, Number.parseInt(sinceRaw, 10) || 0);
+
+  const job = jobs.get(jobId);
+  if (!job) {
+    res.statusCode = 404;
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ ok: false, reason: "unknown or expired jobId" }));
+    return;
+  }
+
+  writeSseHeaders(res);
+  console.log(
+    `[chat ${job.id.slice(0, 6)}] GET /api/chat/attach since=${sinceSeq} finished=${job.finished}`,
+  );
+
+  // If the job is already finished, replay all missed events and end. No need
+  // to hold the connection open.
+  if (job.finished) {
+    for (const ev of job.events) {
+      if (ev.seq > sinceSeq) writeSseFrame(res, ev);
+    }
+    try {
+      res.end();
+    } catch {
+      /* ignore */
+    }
+    return;
+  }
+
+  // If another client is already attached, kick it off — only one live reader
+  // per job keeps the event ordering straightforward. Edge case: rare, but
+  // happens if the user opens the canvas in two tabs.
+  if (job.activeRes && job.activeRes !== res && !job.activeRes.writableEnded) {
+    try {
+      job.activeRes.end();
+    } catch {
+      /* ignore */
+    }
+    job.activeRes = null;
+  }
+
+  attachRes(job, res, sinceSeq);
+
+  req.on("close", () => {
+    detachRes(job, res);
+  });
+
+  await Promise.race([
+    job.finishedPromise,
+    new Promise<void>((resolve) => {
+      req.once("close", () => resolve());
+    }),
+  ]);
+  if (!res.writableEnded) {
+    try {
+      res.end();
+    } catch {
+      /* ignore */
+    }
   }
 }

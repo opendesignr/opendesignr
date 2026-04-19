@@ -1,41 +1,302 @@
 import type { BoardwrightConfig } from "../config.js";
+import { UI_FONT_HEAD } from "./ui-tokens.js";
 
 const OVERVIEW_CSS = `
-html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #1a1a1f; font-family: ui-rounded, -apple-system, 'SF Pro Rounded', system-ui, sans-serif; color: #e5e5e5; }
-#viewport { position: fixed; inset: 0; overflow: hidden; cursor: grab; }
+html, body {
+  margin: 0; padding: 0; height: 100%; overflow: hidden;
+  background: var(--bw-bg-0);
+  font-family: var(--bw-font-sans);
+  color: var(--bw-fg);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+#viewport {
+  position: fixed; inset: 0; overflow: hidden; cursor: grab;
+  background-color: var(--bw-bg-0);
+  background-image:
+    radial-gradient(circle at 1px 1px, var(--bw-grid-major) 1.25px, transparent 1.75px),
+    radial-gradient(circle at 1px 1px, var(--bw-grid-minor) 1px, transparent 1.4px);
+  background-size: 120px 120px, 24px 24px;
+  background-position: 0 0, 0 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
 #viewport.dragging { cursor: grabbing; }
+#viewport.no-grid { background-image: none; }
 #world { position: absolute; top: 0; left: 0; transform-origin: 0 0; will-change: transform; }
-.board-frame { position: absolute; box-shadow: 0 24px 72px rgba(0,0,0,0.4), 0 0 0 1px rgba(255,255,255,0.06); background: #fff; }
-.board-frame iframe { display: block; border: 0; background: transparent; }
-.board-label { position: absolute; left: 0; font-size: 64px; font-weight: 700; letter-spacing: -0.8px; color: #e5e5e5; pointer-events: none; }
-.board-label .dim { color: #888; font-weight: 400; margin-left: 18px; font-size: 44px; }
-#hud { position: fixed; top: 12px; left: 12px; background: rgba(0,0,0,0.65); backdrop-filter: blur(8px); padding: 8px 12px; border-radius: 10px; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #fff; pointer-events: none; z-index: 10; }
-#controls { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; background: rgba(0,0,0,0.65); backdrop-filter: blur(8px); padding: 8px; border-radius: 12px; z-index: 10; }
-#controls button { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,0.15); padding: 6px 12px; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 13px; }
-#controls button:hover { background: rgba(255,255,255,0.08); }
-#empty { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 18px; color: #888; }
-#panel { position: fixed; top: 0; right: 0; bottom: 0; width: 320px; background: rgba(22,22,26,0.95); backdrop-filter: blur(12px); border-left: 1px solid rgba(255,255,255,0.08); transform: translateX(calc(100% - 36px)); transition: transform 180ms ease; z-index: 20; display: flex; flex-direction: column; font-size: 13px; }
-#panel.open { transform: translateX(0); }
-#panel-tab { position: absolute; left: 0; top: 50%; transform: translate(-100%, -50%); background: rgba(22,22,26,0.95); border: 1px solid rgba(255,255,255,0.08); border-right: 0; padding: 10px 8px; border-radius: 10px 0 0 10px; cursor: pointer; color: #e5e5e5; writing-mode: vertical-rl; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; user-select: none; }
-#panel-tab:hover { background: rgba(40,40,48,0.95); }
-#panel-body { flex: 1; overflow-y: auto; padding: 14px 14px 24px; }
-#panel h3 { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: 1.2px; text-transform: uppercase; color: #888; }
-#panel .board-group { margin-bottom: 18px; padding: 12px; background: rgba(255,255,255,0.03); border-radius: 10px; }
-#panel .board-group-title { font-size: 13px; font-weight: 600; color: #e5e5e5; margin-bottom: 10px; }
-#panel .ctl-row { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
-#panel .ctl-row label { font-size: 11px; color: #aaa; display: flex; justify-content: space-between; }
-#panel .ctl-row label .val { color: #e5e5e5; font-variant-numeric: tabular-nums; }
-#panel .ctl-row input[type=range] { width: 100%; }
-#panel .ctl-row input[type=color] { width: 100%; height: 28px; background: transparent; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 2px; cursor: pointer; }
-#panel .ctl-row input[type=text], #panel .ctl-row input[type=number] { width: 100%; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 6px 8px; color: #fff; font-size: 13px; box-sizing: border-box; }
-#panel .ctl-row input[type=checkbox] { width: 16px; height: 16px; }
-#panel .empty-note { color: #888; font-size: 12px; line-height: 1.5; }
-#panel .empty-note code { background: rgba(255,255,255,0.05); padding: 1px 5px; border-radius: 4px; font-size: 11px; }
+.board-frame {
+  position: absolute;
+  box-shadow: var(--bw-sh-lg);
+  background: #fff;
+  border-radius: var(--bw-r-sm);
+}
+.board-frame iframe { display: block; border: 0; background: transparent; pointer-events: none; }
+.board-frame.bw-pick-on iframe { pointer-events: auto; }
+.board-label {
+  position: absolute; left: 0;
+  font-family: var(--bw-font-sans);
+  font-size: 52px; font-weight: 600; letter-spacing: -1.4px;
+  color: var(--bw-fg);
+  pointer-events: none;
+}
+.board-label .dim {
+  color: var(--bw-fg-subtle);
+  font-weight: 400;
+  margin-left: var(--bw-s-4);
+  font-size: 32px;
+  font-family: var(--bw-font-mono);
+  letter-spacing: 0;
+}
+#hud {
+  position: fixed; top: var(--bw-s-3); left: var(--bw-s-3);
+  background: rgba(255,253,248,0.82);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  padding: var(--bw-s-2) var(--bw-s-3);
+  border: 1px solid var(--bw-line-subtle);
+  border-radius: var(--bw-r-md);
+  font-size: 11.5px;
+  font-family: var(--bw-font-mono);
+  color: var(--bw-fg);
+  letter-spacing: 0.2px;
+  pointer-events: none;
+  z-index: 10;
+  box-shadow: var(--bw-sh-sm);
+}
+#controls {
+  position: fixed; bottom: var(--bw-s-4); left: 50%;
+  transform: translateX(-50%);
+  display: flex; gap: 2px;
+  background: rgba(255,253,248,0.88);
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  border: 1px solid var(--bw-line);
+  padding: 4px;
+  border-radius: var(--bw-r-lg);
+  box-shadow: var(--bw-sh-lg);
+  z-index: 10;
+}
+#controls button {
+  background: transparent;
+  color: var(--bw-fg);
+  border: 0;
+  padding: 7px var(--bw-s-3);
+  border-radius: var(--bw-r-sm);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.1px;
+  transition: background var(--bw-dur-fast) var(--bw-ease), color var(--bw-dur-fast) var(--bw-ease);
+}
+#controls button:hover { background: var(--bw-bg-3); }
+#controls button:active { background: var(--bw-accent-soft); color: var(--bw-accent-hover); }
+#empty {
+  position: fixed; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 14px;
+  color: var(--bw-fg-muted);
+  font-family: var(--bw-font-sans);
+  letter-spacing: 0.1px;
+}
+#empty code {
+  font-family: var(--bw-font-mono);
+  background: var(--bw-bg-2);
+  border: 1px solid var(--bw-line-subtle);
+  padding: 2px 7px;
+  border-radius: var(--bw-r-xs);
+  font-size: 12px;
+  color: var(--bw-accent-hover);
+}
+
+#panel {
+  position: fixed; top: 0; right: 0; bottom: 0;
+  width: 340px;
+  background: var(--bw-bg-1);
+  border-left: 1px solid var(--bw-line);
+  transform: translateX(calc(100% - 40px));
+  transition: transform var(--bw-dur-slow) var(--bw-ease);
+  z-index: 20;
+  display: flex; flex-direction: column;
+  font-family: var(--bw-font-sans);
+  font-size: 13px;
+  color: var(--bw-fg);
+}
+#panel.open { transform: translateX(0); box-shadow: var(--bw-sh-xl); }
+#panel-tab {
+  position: absolute; left: 0; top: 50%;
+  transform: translate(-100%, -50%);
+  background: var(--bw-bg-1);
+  border: 1px solid var(--bw-line);
+  border-right: 0;
+  padding: var(--bw-s-3) 10px;
+  border-radius: var(--bw-r-md) 0 0 var(--bw-r-md);
+  cursor: pointer;
+  color: var(--bw-fg);
+  writing-mode: vertical-rl;
+  font-family: var(--bw-font-sans);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+  user-select: none;
+  transition: background var(--bw-dur-fast) var(--bw-ease), border-color var(--bw-dur-fast) var(--bw-ease);
+}
+#panel-tab:hover { background: var(--bw-bg-3); border-color: var(--bw-line-strong); }
+#panel-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--bw-s-5) var(--bw-s-4) var(--bw-s-6);
+  scrollbar-width: thin;
+  scrollbar-color: var(--bw-line-strong) transparent;
+}
+#panel-body::-webkit-scrollbar { width: 8px; }
+#panel-body::-webkit-scrollbar-track { background: transparent; }
+#panel-body::-webkit-scrollbar-thumb { background: var(--bw-line); border-radius: var(--bw-r-full); }
+#panel-body::-webkit-scrollbar-thumb:hover { background: var(--bw-line-strong); }
+#panel h3 {
+  margin: 0 0 var(--bw-s-2);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  color: var(--bw-fg-subtle);
+}
+#panel .board-group {
+  margin-bottom: var(--bw-s-4);
+  padding: var(--bw-s-3);
+  background: var(--bw-bg-2);
+  border: 1px solid var(--bw-line-subtle);
+  border-radius: var(--bw-r-md);
+}
+#panel .board-group-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--bw-fg);
+  margin-bottom: var(--bw-s-3);
+  letter-spacing: -0.1px;
+}
+#panel .ctl-row {
+  display: flex; flex-direction: column;
+  gap: var(--bw-s-1);
+  margin-bottom: var(--bw-s-3);
+}
+#panel .ctl-row label {
+  font-size: 11px;
+  color: var(--bw-fg-muted);
+  display: flex;
+  justify-content: space-between;
+  letter-spacing: 0.1px;
+}
+#panel .ctl-row label .val {
+  color: var(--bw-fg);
+  font-family: var(--bw-font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+#panel .ctl-row input[type=range] {
+  -webkit-appearance: none; appearance: none;
+  width: 100%; height: 18px;
+  background: transparent; cursor: pointer;
+}
+#panel .ctl-row input[type=range]::-webkit-slider-runnable-track {
+  height: 4px;
+  background: var(--bw-bg-3);
+  border-radius: var(--bw-r-full);
+  border: 1px solid var(--bw-line-subtle);
+}
+#panel .ctl-row input[type=range]::-moz-range-track {
+  height: 4px;
+  background: var(--bw-bg-3);
+  border-radius: var(--bw-r-full);
+  border: 1px solid var(--bw-line-subtle);
+}
+#panel .ctl-row input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 14px; height: 14px;
+  margin-top: -6px;
+  background: var(--bw-fg);
+  border: 1px solid var(--bw-line-strong);
+  border-radius: var(--bw-r-full);
+  box-shadow: 0 2px 4px rgba(12,10,8,0.18);
+  transition: transform var(--bw-dur-fast) var(--bw-ease), background var(--bw-dur-fast);
+}
+#panel .ctl-row input[type=range]::-moz-range-thumb {
+  width: 14px; height: 14px;
+  background: var(--bw-fg);
+  border: 1px solid var(--bw-line-strong);
+  border-radius: var(--bw-r-full);
+  box-shadow: 0 2px 4px rgba(12,10,8,0.18);
+}
+#panel .ctl-row input[type=range]:hover::-webkit-slider-thumb { transform: scale(1.15); }
+#panel .ctl-row input[type=range]:active::-webkit-slider-thumb { background: var(--bw-accent); border-color: var(--bw-accent); }
+#panel .ctl-row input[type=color] {
+  width: 100%; height: 30px;
+  background: var(--bw-bg-2);
+  border: 1px solid var(--bw-line);
+  border-radius: var(--bw-r-sm);
+  padding: 3px;
+  cursor: pointer;
+  transition: border-color var(--bw-dur-fast);
+}
+#panel .ctl-row input[type=color]:hover { border-color: var(--bw-line-strong); }
+#panel .ctl-row input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+#panel .ctl-row input[type=color]::-webkit-color-swatch { border: 0; border-radius: var(--bw-r-xs); }
+#panel .ctl-row input[type=color]::-moz-color-swatch { border: 0; border-radius: var(--bw-r-xs); }
+#panel .ctl-row input[type=text],
+#panel .ctl-row input[type=number] {
+  width: 100%;
+  background: var(--bw-bg-2);
+  border: 1px solid var(--bw-line);
+  border-radius: var(--bw-r-sm);
+  padding: 7px var(--bw-s-3);
+  color: var(--bw-fg);
+  font-family: var(--bw-font-sans);
+  font-size: 13px;
+  box-sizing: border-box;
+  transition: border-color var(--bw-dur-fast), background var(--bw-dur-fast);
+}
+#panel .ctl-row input[type=text]:focus,
+#panel .ctl-row input[type=number]:focus {
+  outline: none;
+  border-color: var(--bw-accent);
+  background: var(--bw-bg-2);
+}
+#panel .ctl-row input[type=checkbox] {
+  width: 16px; height: 16px;
+  accent-color: var(--bw-accent);
+  cursor: pointer;
+}
+#panel .empty-note {
+  color: var(--bw-fg-muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+#panel .empty-note code {
+  background: var(--bw-bg-2);
+  border: 1px solid var(--bw-line-subtle);
+  padding: 1px 6px;
+  border-radius: var(--bw-r-xs);
+  font-size: 11.5px;
+  font-family: var(--bw-font-mono);
+  color: var(--bw-accent-hover);
+}
 
 /* Figma-style direct-manipulation gizmo (screen-space, outside #world) */
-#bw-gizmo { position: fixed; pointer-events: none; z-index: 25; outline: 2px solid #2476FF; outline-offset: -1px; box-sizing: border-box; }
-#bw-gizmo.no-rot { outline-color: #2476FF; }
-.bw-handle { position: absolute; width: 10px; height: 10px; background: #fff; border: 1.5px solid #2476FF; box-sizing: border-box; pointer-events: auto; border-radius: 1px; }
+#bw-gizmo {
+  position: fixed; pointer-events: none; z-index: 25;
+  outline: 2px solid var(--bw-select);
+  outline-offset: -1px; box-sizing: border-box;
+}
+#bw-gizmo.no-rot { outline-color: var(--bw-select); }
+.bw-handle {
+  position: absolute; width: 10px; height: 10px;
+  background: #fff;
+  border: 1.5px solid var(--bw-select);
+  box-sizing: border-box;
+  pointer-events: auto;
+  border-radius: 1px;
+}
 .bw-handle[data-h="tl"] { top: -5px; left: -5px; cursor: nwse-resize; }
 .bw-handle[data-h="tc"] { top: -5px; left: 50%; transform: translateX(-50%); cursor: ns-resize; }
 .bw-handle[data-h="tr"] { top: -5px; right: -5px; cursor: nesw-resize; }
@@ -44,17 +305,43 @@ html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: 
 .bw-handle[data-h="bl"] { bottom: -5px; left: -5px; cursor: nesw-resize; }
 .bw-handle[data-h="bc"] { bottom: -5px; left: 50%; transform: translateX(-50%); cursor: ns-resize; }
 .bw-handle[data-h="br"] { bottom: -5px; right: -5px; cursor: nwse-resize; }
-.bw-rot-handle { position: absolute; top: -26px; left: 50%; width: 12px; height: 12px; background: #fff; border: 1.5px solid #2476FF; border-radius: 50%; transform: translateX(-50%); pointer-events: auto; cursor: grab; box-sizing: border-box; }
+.bw-rot-handle {
+  position: absolute; top: -26px; left: 50%;
+  width: 12px; height: 12px;
+  background: #fff;
+  border: 1.5px solid var(--bw-select);
+  border-radius: 50%;
+  transform: translateX(-50%);
+  pointer-events: auto;
+  cursor: grab;
+  box-sizing: border-box;
+}
 .bw-rot-handle:active { cursor: grabbing; }
-.bw-rot-stem { position: absolute; top: -14px; left: 50%; width: 1.5px; height: 14px; background: #2476FF; transform: translateX(-50%); pointer-events: none; }
-.bw-dim-label { position: absolute; bottom: -22px; left: 50%; transform: translateX(-50%); background: #2476FF; color: #fff; font: 600 11px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 2px 6px; border-radius: 4px; white-space: nowrap; pointer-events: none; }
+.bw-rot-stem {
+  position: absolute; top: -14px; left: 50%;
+  width: 1.5px; height: 14px;
+  background: var(--bw-select);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.bw-dim-label {
+  position: absolute; bottom: -22px; left: 50%;
+  transform: translateX(-50%);
+  background: var(--bw-select);
+  color: #fff;
+  font: 600 11px var(--bw-font-mono);
+  padding: 2px 6px;
+  border-radius: var(--bw-r-xs);
+  white-space: nowrap;
+  pointer-events: none;
+}
 `;
 
 export function renderOverviewHtml(cfg: BoardwrightConfig): string {
   const boards = cfg.boards;
 
   if (boards.length === 0) {
-    return `<!doctype html><html><head><meta charset="utf-8"><title>Boardwright</title><style>${OVERVIEW_CSS}</style></head><body><div id="empty">No boards configured. Add one to <code style="margin-left:6px">boardwright.config.js</code>.</div></body></html>`;
+    return `<!doctype html><html><head><meta charset="utf-8"><title>Boardwright</title>${UI_FONT_HEAD}<style>${OVERVIEW_CSS}</style></head><body><div id="empty">No boards configured. Add one to <code style="margin-left:8px">boardwright.config.js</code>.</div></body></html>`;
   }
 
   // All layout + DOM mutation happens client-side so that live reloads
@@ -175,6 +462,16 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
       world.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + scale + ')';
       if (hud) hud.textContent = Math.round(scale * 100) + '% · ' + currentBoards.length + ' board' +
         (currentBoards.length === 1 ? '' : 's') + ' · ' + total.w + '×' + total.h;
+      // Drafting-grid: dots are pinned to world coordinates, so they pan with
+      // content and grow with zoom. Below 0.15× they'd tile into noise, so
+      // fade out entirely.
+      var minor = 24 * scale;
+      var major = 120 * scale;
+      viewport.style.backgroundSize =
+        major + 'px ' + major + 'px, ' + minor + 'px ' + minor + 'px';
+      viewport.style.backgroundPosition =
+        tx + 'px ' + ty + 'px, ' + tx + 'px ' + ty + 'px';
+      viewport.classList.toggle('no-grid', scale < 0.15);
     }
     function fit() {
       if (total.w === 0 || total.h === 0) return;
@@ -213,22 +510,47 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
       apply();
     }, { passive: false });
 
-    // Click-drag pan.
+    // Click-drag pan. Iframes default to pointer-events:none so the drag
+    // lands on .board-frame (or world). We defer pan-start until the pointer
+    // moves past a small threshold — short clicks on .board-frame still fire
+    // their dblclick handler (open single-board view).
     var dragging = false, sx = 0, sy = 0, stx = 0, sty = 0;
+    var pendingPan = null;  // { x, y, ptrId, stx, sty } between pointerdown and threshold cross
     viewport.addEventListener('pointerdown', function (e) {
-      if (e.target && (e.target.tagName === 'IFRAME' || (e.target.closest && e.target.closest('.board-frame')))) return;
-      dragging = true;
-      viewport.classList.add('dragging');
-      viewport.setPointerCapture(e.pointerId);
-      sx = e.clientX; sy = e.clientY; stx = tx; sty = ty;
+      if (e.button !== 0) return;
+      // Don't hijack drags on Boardwright UI chrome.
+      if (e.target && e.target.closest && e.target.closest(
+        '#panel, #panel-tab, #controls, #hud, #bw-gizmo, .bw-handle, .bw-rot-handle, [data-bw-overlay]'
+      )) return;
+      pendingPan = { x: e.clientX, y: e.clientY, ptrId: e.pointerId, stx: tx, sty: ty };
     });
     viewport.addEventListener('pointermove', function (e) {
+      if (pendingPan && e.pointerId === pendingPan.ptrId && !dragging) {
+        var ddx = e.clientX - pendingPan.x;
+        var ddy = e.clientY - pendingPan.y;
+        if (ddx * ddx + ddy * ddy > 9) {
+          dragging = true;
+          sx = pendingPan.x; sy = pendingPan.y;
+          stx = pendingPan.stx; sty = pendingPan.sty;
+          viewport.classList.add('dragging');
+          try { viewport.setPointerCapture(e.pointerId); } catch (_) {}
+        }
+      }
       if (!dragging) return;
       tx = stx + (e.clientX - sx);
       ty = sty + (e.clientY - sy);
       apply();
     });
     viewport.addEventListener('pointerup', function (e) {
+      pendingPan = null;
+      if (!dragging) return;
+      dragging = false;
+      viewport.classList.remove('dragging');
+      try { viewport.releasePointerCapture(e.pointerId); } catch (_) {}
+    });
+    viewport.addEventListener('pointercancel', function (e) {
+      pendingPan = null;
+      if (!dragging) return;
       dragging = false;
       viewport.classList.remove('dragging');
       try { viewport.releasePointerCapture(e.pointerId); } catch (_) {}
@@ -246,8 +568,12 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
     var panelBody = document.getElementById('panel-body');
     var panel = document.getElementById('panel');
     var panelTab = document.getElementById('panel-tab');
+    function syncPanelState() {
+      document.body.classList.toggle('bw-panel-open', panel.classList.contains('open'));
+    }
     panelTab.addEventListener('click', function () {
       panel.classList.toggle('open');
+      syncPanelState();
     });
 
     function sendParams(name, values) {
@@ -339,9 +665,13 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
       var b = document.createElement('button');
       b.textContent = tweakTarget ? 'Pick different element' : 'Pick element to tweak';
       b.style.cssText =
-        'width:100%;padding:10px 12px;background:#FF5E7E;color:#fff;border:0;' +
-        'border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;' +
-        'box-shadow:0 4px 12px rgba(229,52,90,0.3);margin-bottom:12px;';
+        'width:100%;padding:10px 14px;background:var(--bw-accent);color:#fff;border:0;' +
+        'border-radius:var(--bw-r-md);font-weight:600;font-size:13px;cursor:pointer;' +
+        'box-shadow:0 1px 0 rgba(255,255,255,0.18) inset, 0 6px 18px rgba(0,47,167,0.22);' +
+        'font-family:var(--bw-font-sans);margin-bottom:12px;letter-spacing:0.1px;' +
+        'transition:background var(--bw-dur-fast) var(--bw-ease);';
+      b.onmouseenter = function () { b.style.background = 'var(--bw-accent-hover)'; };
+      b.onmouseleave = function () { b.style.background = 'var(--bw-accent)'; };
       b.addEventListener('click', function () {
         if (!window.__bwTweak) {
           alert('Selection engine not ready — reload the page.');
@@ -495,7 +825,7 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
       attachDragHandlers(el);
       mountGizmo();
       renderPanel();
-      if (!panel.classList.contains('open')) panel.classList.add('open');
+      if (!panel.classList.contains('open')) { panel.classList.add('open'); syncPanelState(); }
       if (typeof window.__bwResetHistory === 'function') window.__bwResetHistory();
     }
 
@@ -981,13 +1311,14 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
         toastEl = document.createElement('div');
         toastEl.style.cssText =
           'position:fixed;top:60px;left:50%;transform:translateX(-50%);z-index:30;' +
-          'padding:8px 14px;border-radius:999px;font-size:12px;font-weight:600;' +
-          'letter-spacing:0.3px;box-shadow:0 8px 24px rgba(0,0,0,0.35);' +
+          'padding:8px 14px;border-radius:var(--bw-r-full);font-size:12px;font-weight:600;' +
+          'letter-spacing:0.3px;box-shadow:var(--bw-sh-lg);font-family:var(--bw-font-sans);' +
           'pointer-events:none;opacity:0;transition:opacity 180ms ease;';
         document.body.appendChild(toastEl);
       }
-      toastEl.style.background = tone === 'err' ? '#E5345A' : tone === 'ok' ? '#1F7D4B' : '#1F1F23';
-      toastEl.style.color = '#fff';
+      toastEl.style.background = tone === 'err' ? 'var(--bw-danger)' : tone === 'ok' ? 'var(--bw-success)' : 'var(--bw-bg-0)';
+      toastEl.style.color = tone === 'ok' || tone === 'err' ? '#fff' : 'var(--bw-fg)';
+      toastEl.style.border = tone === 'ok' || tone === 'err' ? '0' : '1px solid var(--bw-line)';
       toastEl.textContent = msg;
       toastEl.style.opacity = '1';
       if (toastTimer) clearTimeout(toastTimer);
@@ -1161,7 +1492,7 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
       function makeAxisRow(axis) {
         var row = makeEl('div');
         var lbl = makeEl('label');
-        lbl.style.cssText = 'display:flex;justify-content:space-between;font-size:11px;color:#aaa;';
+        lbl.style.cssText = 'display:flex;justify-content:space-between;font-size:11px;color:var(--bw-fg-muted);';
         lbl.appendChild(makeEl('span', null, axis.toUpperCase()));
         var val = makeEl('span', 'val');
         val.textContent = String(Math.round(axis === 'x' ? tweakTarget.dx : tweakTarget.dy));
@@ -1363,14 +1694,15 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
         header.appendChild(title);
         if (t.info.text) {
           var snip = makeEl('div');
-          snip.style.cssText = 'font-size:11px;color:#888;margin-bottom:10px;' +
+          snip.style.cssText = 'font-size:11px;color:var(--bw-fg-subtle);margin-bottom:10px;' +
+            'font-family:var(--bw-font-mono);' +
             'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
           snip.textContent = '"' + t.info.text.slice(0, 60) + (t.info.text.length > 60 ? '…' : '') + '"';
           header.appendChild(snip);
         }
 
         var posHint = makeEl('div');
-        posHint.style.cssText = 'font-size:10px;color:#888;margin:-4px 0 6px;letter-spacing:0.3px;text-transform:uppercase;';
+        posHint.style.cssText = 'font-size:10px;color:var(--bw-fg-subtle);margin:-4px 0 8px;letter-spacing:1px;text-transform:uppercase;font-weight:500;';
         posHint.textContent = 'Drag, resize handles, rotate · Shift = lock axis/aspect · arrow = ±1 (shift ±10)';
         header.appendChild(posHint);
         header.appendChild(buildXYRow());
@@ -1384,8 +1716,13 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
         btnRow.style.cssText = 'display:flex;gap:6px;margin-top:10px;';
         var saveBtn = document.createElement('button');
         saveBtn.textContent = 'Save';
-        saveBtn.style.cssText = 'flex:1;padding:8px 10px;background:#FF5E7E;color:#fff;' +
-          'border:0;border-radius:6px;font-weight:600;font-size:12px;cursor:pointer;';
+        saveBtn.style.cssText = 'flex:1;padding:8px 10px;background:var(--bw-accent);color:#fff;' +
+          'border:0;border-radius:var(--bw-r-sm);font-weight:600;font-size:12px;cursor:pointer;' +
+          'font-family:var(--bw-font-sans);letter-spacing:0.1px;' +
+          'box-shadow:0 1px 0 rgba(255,255,255,0.18) inset, 0 4px 12px rgba(0,47,167,0.22);' +
+          'transition:background var(--bw-dur-fast) var(--bw-ease);';
+        saveBtn.onmouseenter = function () { if (!saveBtn.disabled) saveBtn.style.background = 'var(--bw-accent-hover)'; };
+        saveBtn.onmouseleave = function () { saveBtn.style.background = 'var(--bw-accent)'; };
         var doSave = async function () {
           var t = tweakTarget;
           if (!t) return;
@@ -1416,7 +1753,7 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
             var body = await resp.json();
             if (body && body.ok) {
               saveStatus.textContent = '✓ saved to ' + body.file;
-              saveStatus.style.color = '#76dca8';
+              saveStatus.style.color = 'var(--bw-success)';
               // Remember the text hint so we can re-pick the same element
               // after the upcoming soft-reload (Figma-like: save keeps the
               // element selected). The reload handler will tear down the
@@ -1426,11 +1763,11 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
               pendingRepickBoard = tweakTarget.info.board;
             } else {
               saveStatus.textContent = '✗ ' + (body && body.reason || 'save failed');
-              saveStatus.style.color = '#ff8faa';
+              saveStatus.style.color = 'var(--bw-danger)';
             }
           } catch (e) {
             saveStatus.textContent = '✗ ' + (e && e.message || 'network error');
-            saveStatus.style.color = '#ff8faa';
+            saveStatus.style.color = 'var(--bw-danger)';
           } finally {
             saveBtn.disabled = false;
           }
@@ -1440,8 +1777,12 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
         var chatBtn = document.createElement('button');
         chatBtn.textContent = 'Chat';
         chatBtn.title = 'Send diff to chat instead (use when Save can\\'t locate the element)';
-        chatBtn.style.cssText = 'padding:8px 10px;background:transparent;color:#e5e5e5;' +
-          'border:1px solid rgba(255,255,255,0.12);border-radius:6px;font-size:12px;cursor:pointer;';
+        chatBtn.style.cssText = 'padding:8px 12px;background:transparent;color:var(--bw-fg-muted);' +
+          'border:1px solid var(--bw-line);border-radius:var(--bw-r-sm);font-size:12px;' +
+          'font-family:var(--bw-font-sans);cursor:pointer;' +
+          'transition:background var(--bw-dur-fast) var(--bw-ease), color var(--bw-dur-fast) var(--bw-ease);';
+        chatBtn.onmouseenter = function () { chatBtn.style.background = 'var(--bw-bg-3)'; chatBtn.style.color = 'var(--bw-fg)'; };
+        chatBtn.onmouseleave = function () { chatBtn.style.background = 'transparent'; chatBtn.style.color = 'var(--bw-fg-muted)'; };
         chatBtn.addEventListener('click', function () {
           var p = buildChatPrompt();
           if (window.__bwTweak && window.__bwTweak.sendToChat) {
@@ -1452,8 +1793,12 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
         });
         var clearBtn = document.createElement('button');
         clearBtn.textContent = 'Clear';
-        clearBtn.style.cssText = 'padding:8px 10px;background:transparent;color:#e5e5e5;' +
-          'border:1px solid rgba(255,255,255,0.12);border-radius:6px;font-size:12px;cursor:pointer;';
+        clearBtn.style.cssText = 'padding:8px 12px;background:transparent;color:var(--bw-fg-muted);' +
+          'border:1px solid var(--bw-line);border-radius:var(--bw-r-sm);font-size:12px;' +
+          'font-family:var(--bw-font-sans);cursor:pointer;' +
+          'transition:background var(--bw-dur-fast) var(--bw-ease), color var(--bw-dur-fast) var(--bw-ease), border-color var(--bw-dur-fast) var(--bw-ease);';
+        clearBtn.onmouseenter = function () { clearBtn.style.background = 'var(--bw-danger-soft)'; clearBtn.style.color = 'var(--bw-danger)'; clearBtn.style.borderColor = 'var(--bw-danger)'; };
+        clearBtn.onmouseleave = function () { clearBtn.style.background = 'transparent'; clearBtn.style.color = 'var(--bw-fg-muted)'; clearBtn.style.borderColor = 'var(--bw-line)'; };
         clearBtn.addEventListener('click', function () {
           var elx = tweakTarget.element;
           for (var k in tweakTarget.initial) {
@@ -1472,7 +1817,7 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
         btnRow.appendChild(clearBtn);
         header.appendChild(btnRow);
         var saveStatus = makeEl('div');
-        saveStatus.style.cssText = 'margin-top:6px;font-size:11px;color:#888;min-height:14px;';
+        saveStatus.style.cssText = 'margin-top:8px;font-size:11px;color:var(--bw-fg-subtle);min-height:14px;font-family:var(--bw-font-mono);';
         header.appendChild(saveStatus);
         panelBody.appendChild(header);
       }
@@ -1617,9 +1962,10 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Boardwright · Overview</title>
+    ${UI_FONT_HEAD}
     <style>${OVERVIEW_CSS}</style>
   </head>
-  <body>
+  <body class="bw-root">
     <div id="viewport">
       <div id="world"></div>
     </div>
@@ -1636,6 +1982,7 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
     </div>
     <script>${script}</script>
     <script src="/__boardwright/chat-ui.js"></script>
+    <script src="/__boardwright/design-ui.js"></script>
   </body>
 </html>`;
 }

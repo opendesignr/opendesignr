@@ -13,7 +13,10 @@ import {
 } from "../tokens/sync.js";
 import { renderOverviewHtml } from "./overview.js";
 import { CHAT_UI_SCRIPT } from "./chat-ui.js";
-import { handleChatRequest } from "./chat.js";
+import { handleChatAttachRequest, handleChatRequest } from "./chat.js";
+import { handleDesignApi } from "./design-api.js";
+import { DESIGN_UI_SCRIPT } from "./design-ui.js";
+import { UI_TOKENS_CSS, UI_FONT_HEAD } from "./ui-tokens.js";
 import { patchInlineStyle } from "./style-patch.js";
 import {
   duplicateElement,
@@ -237,6 +240,25 @@ export async function startDevServer(options: {
     noCacheJs(res);
     res.end(RELOAD_SCRIPT);
   });
+  app.use("/__boardwright/design-ui.js", (_req, res) => {
+    res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
+    res.end(DESIGN_UI_SCRIPT);
+  });
+
+  app.use("/__boardwright/ui-tokens.css", (_req, res) => {
+    res.setHeader("Content-Type", "text/css; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
+    res.end(UI_TOKENS_CSS);
+  });
+
+  app.use("/__boardwright/ds/", async (req, res) => {
+    const url = req.url ?? "/";
+    const pathOnly = url.split("?")[0] ?? "/";
+    // connect strips the mount prefix, so `pathOnly` here is `/index`, `/file`, etc.
+    await handleDesignApi(req, res, cwd, pathOnly);
+  });
+
   app.use("/__boardwright/chat-ui.js", (_req, res) => {
     noCacheJs(res);
     res.end(CHAT_UI_SCRIPT);
@@ -244,6 +266,19 @@ export async function startDevServer(options: {
 
   // Chat endpoint proxies user messages through @anthropic-ai/claude-agent-sdk,
   // which reuses the Claude Code session (subscription auth). No API key needed.
+  //
+  // /api/chat/attach is registered BEFORE /api/chat because connect mounts by
+  // prefix: a request to /api/chat/attach would otherwise match /api/chat's
+  // handler first. Registering the longer prefix first makes routing exact.
+  app.use("/api/chat/attach", async (req, res) => {
+    console.log(`[api/chat/attach] ${req.method} received`);
+    try {
+      await handleChatAttachRequest(req, res);
+    } catch (err) {
+      console.warn("[api/chat/attach] handler threw:", err);
+      try { res.end(); } catch { /* ignore */ }
+    }
+  });
   app.use("/api/chat", async (req, res) => {
     console.log(`[api/chat] ${req.method} received`);
     try {
@@ -398,8 +433,8 @@ export async function startDevServer(options: {
     const cfg = await loadConfig(cwd);
     const boardName = parseBoardQuery(url);
 
-    // Multi-board overview: /  without ?board=  and there's more than one board.
-    if (!boardName && cfg.boards.length > 1) {
+    // Overview: /  without ?board= and at least one board exists.
+    if (!boardName && cfg.boards.length >= 1) {
       res.setHeader("Content-Type", "text/html; charset=utf-8");
       res.setHeader("Cache-Control", "no-store");
       res.end(renderOverviewHtml(cfg));
@@ -454,6 +489,12 @@ export async function startDevServer(options: {
     server.once("error", rej);
     server.listen(port, host, () => res());
   });
+
+  // Resolve the actual bound port. When port === 0, the OS picks a free one;
+  // read it back via server.address() so the returned URL matches reality.
+  const addr = server.address();
+  const boundPort =
+    typeof addr === "object" && addr ? addr.port : port;
 
   const watcher = chokidar.watch(cwd, {
     ignored: (p) =>
@@ -542,7 +583,7 @@ export async function startDevServer(options: {
   watcher.on("unlink", onFsChange);
 
   return {
-    url: `http://${host}:${port}`,
+    url: `http://${host}:${boundPort}`,
     close: async () => {
       await watcher.close();
       for (const client of clients.values()) {
@@ -587,9 +628,11 @@ function renderCanvasHtml(
   const boardTag = `<script type="text/babel" data-type="module" data-board="${escapeAttr(
     board.name,
   )}" src="${escapeAttr(board.entry)}"></script>`;
-  const meta = `<meta name="boardwright:board" content="${escapeAttr(
-    board.name,
-  )}" data-width="${board.width}" data-height="${board.height}" />`;
+  const meta =
+    UI_FONT_HEAD +
+    `<meta name="boardwright:board" content="${escapeAttr(
+      board.name,
+    )}" data-width="${board.width}" data-height="${board.height}" />`;
   const reload =
     `<script src="/__boardwright/reload.js"></script>` +
     `<script src="/__boardwright/chat-ui.js"></script>`;

@@ -33,14 +33,12 @@ export async function runRender(opts: RenderOptions): Promise<void> {
     );
   }
 
-  console.log(
-    `\u001b[36m\u25b6\u001b[0m Starting transient server on port ${opts.port}...`,
-  );
   const server = await startDevServer({
     cwd,
     port: opts.port,
     host: "localhost",
   });
+  console.log(`\u001b[36m\u25b6\u001b[0m Transient server: ${server.url}`);
 
   console.log(`\u001b[36m\u25b6\u001b[0m Launching chromium...`);
   const capturer = await createCapturer();
