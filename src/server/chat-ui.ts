@@ -139,7 +139,11 @@ export const CHAT_UI_SCRIPT = String.raw`
       'cursor:pointer;color:#9A9AA2;font-size:16px;line-height:1;padding:0 2px;flex-shrink:0;',
       '×'
     );
-    close.onclick = function () { state.attachment = null; renderAttachment(); };
+    close.onclick = function () {
+      state.attachment = null;
+      clearPinnedOverlay();
+      renderAttachment();
+    };
     chip.appendChild(swatch);
     chip.appendChild(label);
     chip.appendChild(close);
@@ -181,19 +185,22 @@ export const CHAT_UI_SCRIPT = String.raw`
   });
 
   // --------------------------------------------------------------------
-  // Element select mode — press S, hover outlines, click attaches the
-  // element to the pending chat message.
+  // Element select mode — press S, hover draws an inspect-element style
+  // overlay (semi-transparent fill + tag/size label), click attaches the
+  // element to the pending chat message and pins a persistent overlay on
+  // the canvas until the attachment is dismissed.
   // --------------------------------------------------------------------
   var selectBanner = null;
-  var lastHighlight = null;  // { el, prevOutline, prevOffset }
-  var attachedListeners = [];  // [{ doc, move, click }]
+  var hoverOverlays = {};   // docId -> overlay div (reused across mousemoves)
+  var pinnedOverlay = null; // DOM element marking the currently-attached target
+  var attachedListeners = [];
 
   function showSelectBanner() {
     if (selectBanner) return;
     selectBanner = el('div',
       'position:fixed;top:14px;left:50%;transform:translateX(-50%);' +
       'background:linear-gradient(135deg,#FF5E7E 0%,#E5345A 100%);color:#fff;' +
-      'padding:8px 16px;border-radius:999px;z-index:99999;' +
+      'padding:8px 16px;border-radius:999px;z-index:2147483646;' +
       'font:600 12px ui-rounded,-apple-system,"SF Pro Rounded",system-ui,sans-serif;' +
       'letter-spacing:0.3px;box-shadow:0 8px 20px rgba(229,52,90,0.28);' +
       'pointer-events:none;'
@@ -204,13 +211,96 @@ export const CHAT_UI_SCRIPT = String.raw`
   function hideSelectBanner() {
     if (selectBanner) { selectBanner.remove(); selectBanner = null; }
   }
-  function clearHighlight() {
-    if (!lastHighlight) return;
-    try {
-      lastHighlight.el.style.outline = lastHighlight.prevOutline || '';
-      lastHighlight.el.style.outlineOffset = lastHighlight.prevOffset || '';
-    } catch (_) {}
-    lastHighlight = null;
+
+  function docKey(doc) {
+    if (!doc.__bwDocKey) doc.__bwDocKey = 'd' + Math.random().toString(36).slice(2, 8);
+    return doc.__bwDocKey;
+  }
+
+  function makeOverlayNode(doc, variant) {
+    var wrap = doc.createElement('div');
+    wrap.setAttribute('data-bw-overlay', variant);
+    wrap.style.cssText = [
+      'position:absolute',
+      'pointer-events:none',
+      'box-sizing:border-box',
+      'z-index:2147483645',
+      'transition:left 60ms ease,top 60ms ease,width 60ms ease,height 60ms ease',
+      variant === 'pinned'
+        ? 'background:rgba(255,94,126,0.18);outline:2px solid #E5345A;'
+        : 'background:rgba(255,94,126,0.14);outline:2px dashed #FF5E7E;',
+    ].join(';');
+    var label = doc.createElement('div');
+    label.className = '__bw-overlay-label';
+    label.style.cssText = [
+      'position:absolute',
+      'top:-22px',
+      'left:0',
+      'background:' + (variant === 'pinned' ? '#E5345A' : '#FF5E7E'),
+      'color:#fff',
+      'padding:2px 8px',
+      'border-radius:4px 4px 4px 0',
+      'font:600 11px ui-monospace,Menlo,monospace',
+      'white-space:nowrap',
+      'pointer-events:none',
+      'line-height:1.4',
+    ].join(';');
+    wrap.appendChild(label);
+    return wrap;
+  }
+
+  function placeOverlay(node, target) {
+    var doc = target.ownerDocument;
+    var rect = target.getBoundingClientRect();
+    var sx = doc.defaultView.scrollX || 0;
+    var sy = doc.defaultView.scrollY || 0;
+    node.style.left = (rect.left + sx) + 'px';
+    node.style.top = (rect.top + sy) + 'px';
+    node.style.width = rect.width + 'px';
+    node.style.height = rect.height + 'px';
+    node.style.display = 'block';
+    var label = node.querySelector('.__bw-overlay-label');
+    if (label) {
+      label.textContent = '<' + target.tagName.toLowerCase() + '>  ' +
+        Math.round(rect.width) + ' × ' + Math.round(rect.height);
+    }
+  }
+
+  function showHoverOverlay(target) {
+    var doc = target.ownerDocument;
+    var key = docKey(doc);
+    var node = hoverOverlays[key];
+    if (!node || !node.isConnected) {
+      node = makeOverlayNode(doc, 'hover');
+      doc.body.appendChild(node);
+      hoverOverlays[key] = node;
+    }
+    placeOverlay(node, target);
+  }
+  function hideAllHoverOverlays() {
+    for (var k in hoverOverlays) {
+      try { hoverOverlays[k].style.display = 'none'; } catch (_) {}
+    }
+  }
+  function destroyAllHoverOverlays() {
+    for (var k in hoverOverlays) {
+      try { hoverOverlays[k].remove(); } catch (_) {}
+    }
+    hoverOverlays = {};
+  }
+
+  function pinOverlayOn(target) {
+    clearPinnedOverlay();
+    var node = makeOverlayNode(target.ownerDocument, 'pinned');
+    target.ownerDocument.body.appendChild(node);
+    placeOverlay(node, target);
+    pinnedOverlay = node;
+  }
+  function clearPinnedOverlay() {
+    if (pinnedOverlay) {
+      try { pinnedOverlay.remove(); } catch (_) {}
+      pinnedOverlay = null;
+    }
   }
 
   function forEachSelectableDoc(fn) {
@@ -233,19 +323,13 @@ export const CHAT_UI_SCRIPT = String.raw`
   function onMouseMove(e) {
     if (!state.selectMode) return;
     var target = e.target;
-    if (!target || target === lastHighlight && lastHighlight.el === target) return;
-    if (target.id === 'root' || target.tagName === 'HTML' || target.tagName === 'BODY') {
-      clearHighlight();
+    if (!target || target.id === 'root' ||
+        target.tagName === 'HTML' || target.tagName === 'BODY' ||
+        target.getAttribute && target.getAttribute('data-bw-overlay')) {
+      hideAllHoverOverlays();
       return;
     }
-    clearHighlight();
-    lastHighlight = {
-      el: target,
-      prevOutline: target.style.outline,
-      prevOffset: target.style.outlineOffset,
-    };
-    target.style.outline = '2px solid #FF5E7E';
-    target.style.outlineOffset = '2px';
+    showHoverOverlay(target);
   }
 
   function onClick(e) {
@@ -253,8 +337,13 @@ export const CHAT_UI_SCRIPT = String.raw`
     e.preventDefault();
     e.stopPropagation();
     if (e.stopImmediatePropagation) e.stopImmediatePropagation();
-    var info = extractElementInfo(e.target);
+    var target = e.target;
+    // ignore clicks that land on our own overlay (shouldn't happen —
+    // pointer-events:none — but be defensive)
+    if (target.getAttribute && target.getAttribute('data-bw-overlay')) return;
+    var info = extractElementInfo(target);
     state.attachment = info;
+    pinOverlayOn(target);
     exitSelect();
     if (!state.open) toggle();
     renderAttachment();
@@ -328,7 +417,7 @@ export const CHAT_UI_SCRIPT = String.raw`
     if (!state.selectMode) return;
     state.selectMode = false;
     hideSelectBanner();
-    clearHighlight();
+    destroyAllHoverOverlays();
     for (var i = 0; i < attachedListeners.length; i++) {
       var L = attachedListeners[i];
       try {
@@ -470,6 +559,7 @@ export const CHAT_UI_SCRIPT = String.raw`
 
     var sentAttachment = state.attachment;  // capture, then clear the chip
     state.attachment = null;
+    clearPinnedOverlay();
     renderAttachment();
 
     fetch('/api/chat', {
