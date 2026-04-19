@@ -205,19 +205,32 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
     document.getElementById('btn-in').addEventListener('click', function () { scale = Math.min(4, scale * 1.2); apply(); });
     document.getElementById('btn-out').addEventListener('click', function () { scale = Math.max(0.05, scale / 1.2); apply(); });
 
-    // Live reload events from the dev server.
-    //   reload        — a JSX/token file changed; iframes handle soft reload
-    //                   inside themselves. Overview does nothing.
-    //   boards-updated — boardwright.config.js changed. Reconcile the frames
-    //                   in place so chat drawer and comment pins stay.
-    //   full-reload   — canvas.html changed. Only then do we reload the page.
+    // Live reload events from the dev server — the overview is the SINGLE
+    // EventSource holder, so iframes don't each eat an HTTP/1.1 connection
+    // slot (browsers cap 6 per origin; one SSE per iframe would starve every
+    // other fetch). Iframes listen for postMessage from us.
+    //   reload        — JSX/token file changed; forward to iframes for soft reload.
+    //   boards-updated — config changed; reconcile frames in place.
+    //   full-reload   — canvas.html changed; whole overview reloads.
+    function postToIframes(kind) {
+      for (var name in frameMap) {
+        try {
+          var w = frameMap[name].iframe.contentWindow;
+          if (w) w.postMessage({ __bw: 1, kind: kind }, '*');
+        } catch (_) {}
+      }
+    }
     try {
       var es = new EventSource('/__boardwright/events');
+      es.addEventListener('reload', function () { postToIframes('reload'); });
       es.addEventListener('boards-updated', async function () {
         try {
           var resp = await fetch('/__boardwright/boards.json', { cache: 'no-store' });
           var payload = await resp.json();
           if (payload && Array.isArray(payload.boards)) render(payload.boards);
+          // After reconcile, iframes for already-mounted boards keep their
+          // content — kick them so renamed/edited boards refresh.
+          postToIframes('reload');
         } catch (err) {
           console.warn('[boardwright] boards-updated failed, doing full reload:', err);
           window.location.reload();

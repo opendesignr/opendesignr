@@ -117,6 +117,23 @@ const RELOAD_SCRIPT = `
     debounce = setTimeout(softReload, 60);
   }
 
+  var isEmbedded = window.top !== window;
+  if (isEmbedded) {
+    // Embedded in the overview — the parent holds the single EventSource
+    // and forwards events via postMessage. Avoid opening our own SSE here
+    // because HTTP/1.1 caps 6 concurrent connections per origin, and every
+    // extra SSE (one per iframe) eats a slot until new requests queue.
+    window.addEventListener('message', function (ev) {
+      var d = ev && ev.data;
+      if (!d || typeof d !== 'object' || d.__bw !== 1) return;
+      if (d.kind === 'reload') schedule();
+      else if (d.kind === 'full-reload') {
+        console.log('[boardwright] full reload (forwarded from parent)');
+        window.location.reload();
+      }
+    });
+    return;
+  }
   try {
     var es = new EventSource('/__boardwright/events');
     es.addEventListener('reload', schedule);
