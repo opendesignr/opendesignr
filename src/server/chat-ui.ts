@@ -472,6 +472,61 @@ export const CHAT_UI_SCRIPT = String.raw`
     return { row: row, text: b };
   }
 
+  function makeReviewBubble(files) {
+    var wrap = el('div',
+      'align-self:flex-start;max-width:92%;background:#FFF8E6;border:1px solid #F3D98A;' +
+      'border-radius:14px;padding:10px 14px;color:#6B4A00;font-size:13px;' +
+      'line-height:1.45;'
+    );
+    var head = el('div', 'font-size:11px;font-weight:700;letter-spacing:0.4px;' +
+      'color:#8A6200;margin-bottom:6px;display:flex;align-items:center;gap:6px;');
+    var dot = el('span', 'width:8px;height:8px;border-radius:4px;background:#E5A400;' +
+      'display:inline-block;animation:bw-pulse 1.2s ease-in-out infinite;');
+    head.appendChild(dot);
+    head.appendChild(document.createTextNode('REVIEW — ' + files.length + ' file' +
+      (files.length === 1 ? '' : 's') + ' edited'));
+    wrap.appendChild(head);
+    var body = el('div', 'white-space:pre-wrap;word-wrap:break-word;color:#1F1F23;');
+    wrap.appendChild(body);
+    list.appendChild(wrap);
+    scrollDown();
+    return { wrap: wrap, head: head, dot: dot, body: body };
+  }
+
+  function finalizeReviewBubble(rb, lgtm) {
+    if (!rb) return;
+    // Freeze the pulsing dot + update header color.
+    rb.dot.style.animation = 'none';
+    if (lgtm) {
+      rb.dot.style.background = '#4FA85D';
+      rb.head.childNodes[1].nodeValue = 'REVIEW — LGTM';
+      rb.wrap.style.background = '#F1FBF3';
+      rb.wrap.style.borderColor = '#BDE3C6';
+      rb.head.style.color = '#2E6B3B';
+    } else {
+      rb.dot.style.background = '#E5345A';
+      rb.head.childNodes[1].nodeValue = 'REVIEW — ISSUES FOUND';
+      rb.wrap.style.background = '#FFF2F5';
+      rb.wrap.style.borderColor = '#F5BAC7';
+      rb.head.style.color = '#C62850';
+    }
+  }
+
+  function makeFixNotice() {
+    var notice = el('div',
+      'align-self:flex-start;display:flex;align-items:center;gap:8px;' +
+      'font-size:11px;font-weight:700;letter-spacing:0.4px;color:#8A6200;' +
+      'padding:4px 10px;background:#FFF8E6;border:1px solid #F3D98A;' +
+      'border-radius:999px;'
+    );
+    var ar = el('span', 'font-size:12px;', '↻');
+    notice.appendChild(ar);
+    notice.appendChild(document.createTextNode('AUTO-FIX — addressing review findings'));
+    list.appendChild(notice);
+    scrollDown();
+    return notice;
+  }
+
   function makeToolCard(name, input) {
     var card = el('div',
       'align-self:flex-start;max-width:92%;background:#FAF7F2;border:1px solid #ECE7DE;' +
@@ -531,6 +586,7 @@ export const CHAT_UI_SCRIPT = String.raw`
     var asst = null;
     var toolCards = {};  // id -> DOM card
     var thinkingEl = null;
+    var reviewBubble = null;
 
     function showThinking() {
       if (thinkingEl) return;
@@ -646,6 +702,34 @@ export const CHAT_UI_SCRIPT = String.raw`
           if (payload.image) attachImage(c, payload.image, payload.mime);
           if (payload.text) markToolOk(c, payload.text);
         }
+      } else if (event === 'review_start') {
+        hideThinking();
+        asst = null;
+        reviewBubble = makeReviewBubble(payload.files || []);
+      } else if (event === 'review_text') {
+        if (!reviewBubble) reviewBubble = makeReviewBubble([]);
+        reviewBubble.body.appendChild(document.createTextNode(payload.text));
+        scrollDown();
+      } else if (event === 'review_tool_use') {
+        // Minimal inline hint — don't flood the review bubble with full cards.
+        if (reviewBubble) {
+          var hint2 = el('div',
+            'font-size:11px;color:#8A6200;font-family:ui-monospace,Menlo,monospace;' +
+            'margin-top:4px;opacity:0.8;',
+            '→ ' + payload.name + (payload.input && payload.input.command
+              ? ' ' + String(payload.input.command).slice(0, 60)
+              : '')
+          );
+          reviewBubble.body.appendChild(hint2);
+          scrollDown();
+        }
+      } else if (event === 'review_end') {
+        finalizeReviewBubble(reviewBubble, !!payload.lgtm);
+        reviewBubble = null;
+      } else if (event === 'fix_start') {
+        asst = null;
+        makeFixNotice();
+        showThinking();
       } else if (event === 'end') {
         hideThinking();
         asst = null;
