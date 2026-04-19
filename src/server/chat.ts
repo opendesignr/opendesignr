@@ -128,6 +128,16 @@ export async function handleChatRequest(
     "X-Accel-Buffering": "no",
   });
 
+  // Emit an immediate "connected" frame so the browser's fetch reader sees
+  // headers + first chunk right away, and we can tell in logs that the
+  // request reached us. If this never prints in the server stdout, the
+  // request is stuck before the handler (middleware / body parse).
+  res.write(": connected\n\n");
+  const reqId = Math.random().toString(36).slice(2, 8);
+  console.log(
+    `[chat ${reqId}] POST /api/chat user=${JSON.stringify(userMessage).slice(0, 80)} resume=${resumeId ?? "-"} attach=${attachment ? attachment.tag : "-"}`,
+  );
+
   const send = (event: string, data: unknown): void => {
     res.write(`event: ${event}\n`);
     res.write(`data: ${JSON.stringify(data)}\n\n`);
@@ -141,6 +151,7 @@ export async function handleChatRequest(
     clientAborted = true;
   });
 
+  const startedAt = Date.now();
   try {
     const q = query({
       prompt,
@@ -168,8 +179,16 @@ export async function handleChatRequest(
       },
     });
 
+    let firstEventAt: number | null = null;
     for await (const msg of q) {
+      if (firstEventAt === null) {
+        firstEventAt = Date.now();
+        console.log(
+          `[chat ${reqId}] first SDK event after ${firstEventAt - startedAt}ms type=${msg.type}`,
+        );
+      }
       if (clientAborted) {
+        console.log(`[chat ${reqId}] client aborted, bailing`);
         try {
           q.interrupt();
         } catch {
@@ -275,8 +294,14 @@ export async function handleChatRequest(
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    send("error", { message });
+    console.warn(`[chat ${reqId}] error:`, message);
+    try {
+      send("error", { message });
+    } catch {
+      /* ignore */
+    }
   } finally {
+    console.log(`[chat ${reqId}] done after ${Date.now() - startedAt}ms`);
     res.end();
   }
 }
