@@ -12,8 +12,6 @@ import {
   TOKENS_SOURCE_REL,
 } from "../tokens/sync.js";
 import { renderOverviewHtml } from "./overview.js";
-import { postComment } from "../mcp/inbox.js";
-import { COMMENT_UI_SCRIPT } from "./comment-ui.js";
 import { CHAT_UI_SCRIPT } from "./chat-ui.js";
 import { handleChatRequest } from "./chat.js";
 
@@ -188,10 +186,6 @@ export async function startDevServer(options: {
     noCacheJs(res);
     res.end(RELOAD_SCRIPT);
   });
-  app.use("/__boardwright/comment-ui.js", (_req, res) => {
-    noCacheJs(res);
-    res.end(COMMENT_UI_SCRIPT);
-  });
   app.use("/__boardwright/chat-ui.js", (_req, res) => {
     noCacheJs(res);
     res.end(CHAT_UI_SCRIPT);
@@ -207,52 +201,6 @@ export async function startDevServer(options: {
       console.warn("[api/chat] handler threw:", err);
       try { res.end(); } catch { /* ignore */ }
     }
-  });
-
-  app.use("/__boardwright/comment", (req, res) => {
-    if (req.method !== "POST") {
-      res.statusCode = 405;
-      res.end("Method Not Allowed");
-      return;
-    }
-    let body = "";
-    req.on("data", (chunk: Buffer | string) => {
-      body += chunk.toString();
-      if (body.length > 32_000) {
-        res.statusCode = 413;
-        res.end("payload too large");
-        req.destroy();
-      }
-    });
-    req.on("end", () => {
-      try {
-        const parsed = JSON.parse(body) as {
-          text?: unknown;
-          board?: unknown;
-          x?: unknown;
-          y?: unknown;
-        };
-        const text = typeof parsed.text === "string" ? parsed.text.trim() : "";
-        if (!text) {
-          res.statusCode = 400;
-          res.setHeader("Content-Type", "application/json");
-          res.end(JSON.stringify({ ok: false, error: "text required" }));
-          return;
-        }
-        const comment = postComment({
-          text,
-          board: typeof parsed.board === "string" ? parsed.board : undefined,
-          x: typeof parsed.x === "number" ? parsed.x : undefined,
-          y: typeof parsed.y === "number" ? parsed.y : undefined,
-        });
-        res.setHeader("Content-Type", "application/json");
-        res.end(JSON.stringify({ ok: true, id: comment.id }));
-      } catch {
-        res.statusCode = 400;
-        res.setHeader("Content-Type", "application/json");
-        res.end(JSON.stringify({ ok: false, error: "invalid JSON" }));
-      }
-    });
   });
 
   app.use("/__boardwright/boards.json", async (_req, res) => {
@@ -443,7 +391,6 @@ function renderCanvasHtml(
   )}" data-width="${board.width}" data-height="${board.height}" />`;
   const reload =
     `<script src="/__boardwright/reload.js"></script>` +
-    `<script src="/__boardwright/comment-ui.js"></script>` +
     `<script src="/__boardwright/chat-ui.js"></script>`;
   return template
     .replace("<!--BOARDWRIGHT:BOARD-->", boardTag)

@@ -108,7 +108,7 @@ export const CHAT_UI_SCRIPT = String.raw`
 
   var hint = el('div',
     'font-size:11px;color:#9A9AA2;margin-top:6px;padding:0 2px;',
-    'T chat · S select element · C comment · Esc to close'
+    'T chat · S select element · Esc to close'
   );
   footer.appendChild(hint);
   drawer.appendChild(footer);

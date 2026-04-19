@@ -16,7 +16,6 @@ import {
   hasTokensSource,
   TOKENS_SOURCE_REL,
 } from "../tokens/sync.js";
-import { drainComments, nextComment } from "./inbox.js";
 
 interface StartOptions {
   cwd: string;
@@ -133,28 +132,6 @@ export async function startMcpServer(opts: StartOptions): Promise<void> {
           required: ["board"],
         },
       },
-      {
-        name: "await_comment",
-        description:
-          "BLOCK until the human user drops a comment pin on the canvas (by pressing C in the browser, clicking a spot, and typing a note), or until timeout. Returns the comment with its board, board-space x/y coordinates, and text. Call this in a loop when you want the user to guide design edits from the browser — each comment becomes a human-in-the-loop instruction from the canvas.",
-        inputSchema: {
-          type: "object",
-          properties: {
-            timeout_seconds: {
-              type: "number",
-              description:
-                "How long to wait before giving up. Default 60. Max 300.",
-              default: 60,
-            },
-          },
-        },
-      },
-      {
-        name: "poll_comments",
-        description:
-          "Drain all currently-pending canvas comments without blocking. Returns an array (possibly empty) and clears the queue. Use when you want to sweep anything the user dropped while you were busy. For blocking behavior use await_comment.",
-        inputSchema: { type: "object", properties: {} },
-      },
     ],
   }));
 
@@ -183,62 +160,6 @@ export async function startMcpServer(opts: StartOptions): Promise<void> {
             ensureDevServer,
             ensureCapturer,
           );
-        if (name === "await_comment") {
-          await ensureDevServer(opts.cwd); // server must be up for the user to POST
-          const timeoutSec = Math.max(
-            1,
-            Math.min(300, Number((args as { timeout_seconds?: number })?.timeout_seconds ?? 60)),
-          );
-          const c = await nextComment(timeoutSec * 1000);
-          if (!c) {
-            return {
-              content: [
-                {
-                  type: "text",
-                  text: `No comment received within ${timeoutSec}s. Queue empty. Call await_comment again to keep listening.`,
-                },
-              ],
-            };
-          }
-          return {
-            content: [
-              {
-                type: "text",
-                text:
-                  `New canvas comment:\n` +
-                  `  board: ${c.board ?? "(unknown)"}\n` +
-                  `  x,y  : ${c.x ?? "?"}, ${c.y ?? "?"} (board coords)\n` +
-                  `  time : ${new Date(c.createdAt).toISOString()}\n` +
-                  `  text : ${c.text}\n\n` +
-                  `Respond to the user's intent, then call await_comment again to keep the loop open.`,
-              },
-            ],
-          };
-        }
-        if (name === "poll_comments") {
-          const all = drainComments();
-          if (all.length === 0) {
-            return {
-              content: [
-                { type: "text", text: "No pending canvas comments." },
-              ],
-            };
-          }
-          const formatted = all
-            .map(
-              (c, i) =>
-                `[${i + 1}] ${c.board ?? "?"} @ ${c.x ?? "?"},${c.y ?? "?"}: ${c.text}`,
-            )
-            .join("\n");
-          return {
-            content: [
-              {
-                type: "text",
-                text: `${all.length} comment(s), queue cleared:\n${formatted}`,
-              },
-            ],
-          };
-        }
         return {
           content: [{ type: "text", text: `Unknown tool: ${name}` }],
           isError: true,
