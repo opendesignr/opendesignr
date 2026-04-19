@@ -14,6 +14,14 @@ import {
 import { renderOverviewHtml } from "./overview.js";
 import { CHAT_UI_SCRIPT } from "./chat-ui.js";
 import { handleChatRequest } from "./chat.js";
+import { patchInlineStyle } from "./style-patch.js";
+import {
+  duplicateElement,
+  pasteElement,
+  readElement,
+  removeElement,
+  wrapElement,
+} from "./source-ops.js";
 
 interface SseClient {
   id: number;
@@ -115,8 +123,31 @@ const RELOAD_SCRIPT = `
     debounce = setTimeout(softReload, 60);
   }
 
+  function boardName() {
+    try {
+      var m = document.querySelector('meta[name="boardwright:board"]');
+      return m ? m.getAttribute('content') || '' : '';
+    } catch (_) { return ''; }
+  }
+
+  function postControlsUp() {
+    try {
+      window.parent.postMessage({
+        __bw: 1,
+        kind: 'controls',
+        board: boardName(),
+        declaration: window.BOARD_CONTROLS || null,
+        values: window.BOARD_PARAMS || {},
+      }, '*');
+    } catch (_) {}
+  }
+
   var isEmbedded = window.top !== window;
   if (isEmbedded) {
+    // After the board mounts (or remounts), re-announce controls to the parent.
+    window.addEventListener('boardwright:softreload', function () {
+      setTimeout(postControlsUp, 10);
+    });
     // Embedded in the overview — the parent holds the single EventSource
     // and forwards events via postMessage. Avoid opening our own SSE here
     // because HTTP/1.1 caps 6 concurrent connections per origin, and every
@@ -128,8 +159,28 @@ const RELOAD_SCRIPT = `
       else if (d.kind === 'full-reload') {
         console.log('[boardwright] full reload (forwarded from parent)');
         window.location.reload();
+      } else if (d.kind === 'get-controls') {
+        postControlsUp();
+      } else if (d.kind === 'set-params') {
+        // Merge new values into BOARD_PARAMS, mirror into URL for debugging,
+        // then soft-reload so the board re-reads them on next eval.
+        var cur = window.BOARD_PARAMS || {};
+        var next = Object.assign({}, cur, d.values || {});
+        window.BOARD_PARAMS = next;
+        try {
+          var u = new URL(location.href);
+          for (var k in d.values) {
+            var v = d.values[k];
+            if (v === null || v === undefined || v === '') u.searchParams.delete(k);
+            else u.searchParams.set(k, String(v));
+          }
+          history.replaceState(null, '', u.toString());
+        } catch (_) {}
+        schedule();
       }
     });
+    // Initial announce once DOM + board script have a chance to run.
+    setTimeout(postControlsUp, 200);
     return;
   }
   try {
@@ -203,6 +254,134 @@ export async function startDevServer(options: {
     }
   });
 
+  app.use("/__boardwright/patch-style", async (req, res) => {
+    if (req.method !== "POST") {
+      res.statusCode = 405;
+      res.end("method not allowed");
+      return;
+    }
+    try {
+      const body = await new Promise<string>((resolve, reject) => {
+        let s = "";
+        req.on("data", (c) => (s += c));
+        req.on("end", () => resolve(s));
+        req.on("error", reject);
+      });
+      const payload = JSON.parse(body) as {
+        board?: string;
+        hint?: { text?: string };
+        styles?: Record<string, string>;
+      };
+      if (!payload.board || !payload.styles) {
+        res.statusCode = 400;
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ ok: false, reason: "missing board or styles" }));
+        return;
+      }
+      const cfg = await loadConfig(cwd);
+      const board = findBoard(cfg, payload.board);
+      if (!board) {
+        res.statusCode = 404;
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ ok: false, reason: `board "${payload.board}" not found` }));
+        return;
+      }
+      const entryAbs = resolve(cwd, board.entry);
+      const src = await readFile(entryAbs, "utf-8");
+      const result = patchInlineStyle(src, payload.hint ?? {}, payload.styles);
+      if (!result.changed) {
+        res.statusCode = 200;
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ ok: false, reason: result.reason ?? "no change" }));
+        return;
+      }
+      const { writeFile } = await import("node:fs/promises");
+      await writeFile(entryAbs, result.patched, "utf-8");
+      res.statusCode = 200;
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ ok: true, file: board.entry }));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      res.statusCode = 500;
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ ok: false, reason: msg }));
+    }
+  });
+
+  app.use("/__boardwright/source-op", async (req, res) => {
+    if (req.method !== "POST") {
+      res.statusCode = 405;
+      res.end("method not allowed");
+      return;
+    }
+    try {
+      const body = await new Promise<string>((resolve, reject) => {
+        let s = "";
+        req.on("data", (c) => (s += c));
+        req.on("end", () => resolve(s));
+        req.on("error", reject);
+      });
+      const payload = JSON.parse(body) as {
+        board?: string;
+        op?: "remove" | "duplicate" | "read" | "paste" | "wrap";
+        hint?: { text?: string };
+        snippet?: string;
+        wrapperName?: string;
+      };
+      if (!payload.board || !payload.op) {
+        res.statusCode = 400;
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ ok: false, reason: "missing board or op" }));
+        return;
+      }
+      const cfg = await loadConfig(cwd);
+      const board = findBoard(cfg, payload.board);
+      if (!board) {
+        res.statusCode = 404;
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ ok: false, reason: `board "${payload.board}" not found` }));
+        return;
+      }
+      const entryAbs = resolve(cwd, board.entry);
+      const src = await readFile(entryAbs, "utf-8");
+      const hint = payload.hint ?? {};
+
+      res.setHeader("Content-Type", "application/json");
+      if (payload.op === "read") {
+        const rd = readElement(src, hint);
+        res.statusCode = 200;
+        res.end(JSON.stringify({ ok: !!rd.snippet, snippet: rd.snippet, reason: rd.reason }));
+        return;
+      }
+
+      let result;
+      if (payload.op === "remove") result = removeElement(src, hint);
+      else if (payload.op === "duplicate") result = duplicateElement(src, hint);
+      else if (payload.op === "paste") result = pasteElement(src, hint, payload.snippet ?? "");
+      else if (payload.op === "wrap") result = wrapElement(src, hint, payload.wrapperName ?? "Box");
+      else {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ ok: false, reason: `unknown op "${payload.op}"` }));
+        return;
+      }
+
+      if (!result.changed) {
+        res.statusCode = 200;
+        res.end(JSON.stringify({ ok: false, reason: result.reason ?? "no change" }));
+        return;
+      }
+      const { writeFile } = await import("node:fs/promises");
+      await writeFile(entryAbs, result.patched, "utf-8");
+      res.statusCode = 200;
+      res.end(JSON.stringify({ ok: true, file: board.entry }));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      res.statusCode = 500;
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ ok: false, reason: msg }));
+    }
+  });
+
   app.use("/__boardwright/boards.json", async (_req, res) => {
     const cfg = await loadConfig(cwd);
     res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -241,7 +420,18 @@ export async function startDevServer(options: {
     res.end(rendered);
   });
 
-  app.use(serveStatic(cwd, { index: false, cacheControl: false }));
+  app.use(
+    serveStatic(cwd, {
+      index: false,
+      cacheControl: false,
+      // Prevent Chrome from serving stale JSX/JS/JSON after we patch files on
+      // disk (e.g. the "Save" button in the Controls panel writes to boards/
+      // then fires a reload; without this, F5 could return a cached response).
+      setHeaders: (res) => {
+        res.setHeader("Cache-Control", "no-store");
+      },
+    }),
+  );
 
   const server = createServer(app);
 
@@ -383,6 +573,17 @@ function renderCanvasHtml(
       "<!-- no boards configured -->",
     );
   }
+  // Inject BOARD_PARAMS synchronously so the board script can read it on
+  // first render. Parent may push new values later via postMessage.
+  const paramsBootstrap = `<script>(function(){
+    var p = new URLSearchParams(location.search);
+    var out = {};
+    p.forEach(function (v, k) {
+      if (k === 'board' || k === '_embed' || k === '_render') return;
+      out[k] = v;
+    });
+    window.BOARD_PARAMS = out;
+  })();</script>`;
   const boardTag = `<script type="text/babel" data-type="module" data-board="${escapeAttr(
     board.name,
   )}" src="${escapeAttr(board.entry)}"></script>`;
@@ -393,7 +594,7 @@ function renderCanvasHtml(
     `<script src="/__boardwright/reload.js"></script>` +
     `<script src="/__boardwright/chat-ui.js"></script>`;
   return template
-    .replace("<!--BOARDWRIGHT:BOARD-->", boardTag)
+    .replace("<!--BOARDWRIGHT:BOARD-->", paramsBootstrap + boardTag)
     .replace("<!--BOARDWRIGHT:META-->", meta)
     .replace("<!--BOARDWRIGHT:RELOAD-->", reload);
 }

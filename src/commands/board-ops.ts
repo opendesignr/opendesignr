@@ -33,6 +33,14 @@ export function blankBoardTemplate(name: string, w: number, h: number): string {
 const { Box } = window;
 const T = window.TOKENS;
 
+// Optional: expose live controls in the overview side panel.
+// Uncomment and tweak — values flow into window.BOARD_PARAMS.
+// window.BOARD_CONTROLS = {
+//   padding: { label: "Padding", type: "range", min: 0, max: 64, step: 2, default: 16 },
+//   bg: { label: "Background", type: "color", default: T.color.cream },
+// };
+// const P = window.BOARD_PARAMS || {};
+
 function ${pascal}() {
   return <Box width={${w}} height={${h}} bg={T.color.cream} />;
 }

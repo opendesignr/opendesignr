@@ -65,8 +65,14 @@ const MAIN_SYSTEM_APPEND =
   "  boardwright remove <name>\n" +
   "  boardwright rename <old> <new>\n" +
   "  boardwright resize <name> <WxH>\n" +
+  "  boardwright handoff <name> [--target <desc>]   # → ./out/handoff/<name>/ (jsx+tokens+png+prompt)\n" +
   "Only hand-edit a board's JSX when restructuring its contents — that is where LLM " +
-  "judgment is actually needed.";
+  "judgment is actually needed.\n\n" +
+  "LIVE CONTROLS: A board can expose window.BOARD_CONTROLS = { key: { label, type, ... } } " +
+  "and read window.BOARD_PARAMS for current values. Supported types: range, number, color, " +
+  "text, boolean, select (with options). When the user asks to 'make this tweakable' or 'add " +
+  "a slider for X', add it to the board's BOARD_CONTROLS — do not build a separate tool. The " +
+  "overview's side panel renders the controls automatically.";
 
 const REVIEW_SYSTEM_APPEND =
   "You are a READ-ONLY design reviewer embedded in a Boardwright canvas.\n\n" +

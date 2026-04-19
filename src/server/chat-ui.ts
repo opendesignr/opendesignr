@@ -12,6 +12,8 @@ export const CHAT_UI_SCRIPT = String.raw`
     sessionId: null,  // Claude Code session id — pass as resume on each turn
     attachment: null, // { board, tag, text, rect, styles, html } when user selected an element
     selectMode: false,
+    tweakMode: false,
+    tweakCallback: null,  // function(picked) called by onClick when tweakMode is on
   };
 
   function el(tag, style, text) {
@@ -174,6 +176,7 @@ export const CHAT_UI_SCRIPT = String.raw`
 
   window.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') {
+      if (state.tweakMode) { exitTweak(); e.preventDefault(); return; }
       if (state.selectMode) { exitSelect(); e.preventDefault(); return; }
       if (state.open) { toggle(); e.preventDefault(); return; }
     }
@@ -321,7 +324,7 @@ export const CHAT_UI_SCRIPT = String.raw`
   }
 
   function onMouseMove(e) {
-    if (!state.selectMode) return;
+    if (!state.selectMode && !state.tweakMode) return;
     var target = e.target;
     if (!target || target.id === 'root' ||
         target.tagName === 'HTML' || target.tagName === 'BODY' ||
@@ -333,7 +336,7 @@ export const CHAT_UI_SCRIPT = String.raw`
   }
 
   function onClick(e) {
-    if (!state.selectMode) return;
+    if (!state.selectMode && !state.tweakMode) return;
     e.preventDefault();
     e.stopPropagation();
     if (e.stopImmediatePropagation) e.stopImmediatePropagation();
@@ -341,6 +344,18 @@ export const CHAT_UI_SCRIPT = String.raw`
     // ignore clicks that land on our own overlay (shouldn't happen —
     // pointer-events:none — but be defensive)
     if (target.getAttribute && target.getAttribute('data-bw-overlay')) return;
+
+    if (state.tweakMode) {
+      var info2 = extractElementInfo(target);
+      pinOverlayOn(target);
+      var cb = state.tweakCallback;
+      exitTweak();
+      if (typeof cb === 'function') {
+        try { cb({ element: target, info: info2 }); } catch (err) { console.warn('[boardwright] tweak cb threw', err); }
+      }
+      return;
+    }
+
     var info = extractElementInfo(target);
     state.attachment = info;
     pinOverlayOn(target);
@@ -428,6 +443,69 @@ export const CHAT_UI_SCRIPT = String.raw`
     }
     attachedListeners = [];
   }
+
+  // --- Tweak mode: same selection UX, but click resolves to a caller-supplied
+  //     callback instead of chat attachment. The Controls panel uses this
+  //     to let users pick any element and auto-render sliders for its styles.
+  function enterTweak(cb) {
+    if (state.tweakMode) exitTweak();
+    if (state.selectMode) exitSelect();
+    state.tweakMode = true;
+    state.tweakCallback = cb;
+    showTweakBanner();
+    forEachSelectableDoc(function (doc) {
+      doc.addEventListener('mousemove', onMouseMove, true);
+      doc.addEventListener('click', onClick, true);
+      try { doc.body.style.cursor = 'crosshair'; } catch (_) {}
+      attachedListeners.push({ doc: doc });
+    });
+  }
+  function exitTweak() {
+    if (!state.tweakMode) return;
+    state.tweakMode = false;
+    state.tweakCallback = null;
+    hideTweakBanner();
+    destroyAllHoverOverlays();
+    for (var i = 0; i < attachedListeners.length; i++) {
+      var L = attachedListeners[i];
+      try {
+        L.doc.removeEventListener('mousemove', onMouseMove, true);
+        L.doc.removeEventListener('click', onClick, true);
+        L.doc.body.style.cursor = '';
+      } catch (_) {}
+    }
+    attachedListeners = [];
+  }
+  var tweakBanner = null;
+  function showTweakBanner() {
+    if (tweakBanner) return;
+    tweakBanner = el('div',
+      'position:fixed;top:14px;left:50%;transform:translateX(-50%);' +
+      'background:#1F1F23;color:#fff;padding:8px 16px;border-radius:999px;z-index:2147483646;' +
+      'font:600 12px ui-rounded,-apple-system,"SF Pro Rounded",system-ui,sans-serif;' +
+      'letter-spacing:0.3px;box-shadow:0 8px 20px rgba(0,0,0,0.3);pointer-events:none;' +
+      'border:1px solid rgba(255,255,255,0.12);'
+    );
+    tweakBanner.textContent = 'Tweak mode — click an element to get sliders · Esc to cancel';
+    document.body.appendChild(tweakBanner);
+  }
+  function hideTweakBanner() {
+    if (tweakBanner) { tweakBanner.remove(); tweakBanner = null; }
+  }
+
+  // Expose a tiny public API for the overview's Controls panel.
+  window.__bwTweak = {
+    enter: enterTweak,
+    exit: exitTweak,
+    isActive: function () { return !!state.tweakMode; },
+    clearPin: clearPinnedOverlay,
+    // Drop a prompt into the chat drawer and open it (commit path: "ask Claude
+    // to apply these style changes to the JSX source").
+    sendToChat: function (text) {
+      if (!state.open) toggle();
+      try { input.value = text; input.focus(); } catch (_) {}
+    },
+  };
 
   input.addEventListener('keydown', function (e) {
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {

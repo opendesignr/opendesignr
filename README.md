@@ -47,7 +47,53 @@ boardwright render                  # render every board → ./out/<name>.png
 boardwright render --board hello    # single board
 boardwright render --out ./exports  # custom output dir
 boardwright render --scale 2        # retina (./out/hello@2x.png)
+
+boardwright add hello-v2 --from hello          # new board, optionally from existing
+boardwright duplicate hello hello-v2           # explicit copy
+boardwright rename hello-v2 hello-final        # renames file + config + function
+boardwright resize hello-final 1200x630        # config-only; jsx literals preserved
+boardwright remove hello-final                 # drops jsx + config entry
+
+boardwright handoff og-card --target "SwiftUI Home screen"
+#   → ./out/handoff/og-card/ { bundle.md, board.jsx, tokens.js, components/, render.png }
 ```
+
+## Live sliders (BOARD_CONTROLS)
+
+A board can expose live controls that show up as sliders / color pickers / inputs in the overview's right-side panel. No chat round-trip needed to iterate on values.
+
+```jsx
+// boards/og-card.jsx
+const { Box, Text } = window;
+const T = window.TOKENS;
+
+window.BOARD_CONTROLS = {
+  padding: { label: "Padding", type: "range", min: 0, max: 120, step: 4, default: 48 },
+  bg:      { label: "Background", type: "color", default: T.color.cream },
+  heading: { label: "Heading",    type: "text",  default: "Ship it" },
+  bold:    { label: "Bold",       type: "boolean", default: true },
+};
+
+const P = window.BOARD_PARAMS || {};
+
+function OgCard() {
+  const padding = Number(P.padding ?? 48);
+  const bg = P.bg ?? T.color.cream;
+  // ...
+}
+```
+
+Supported `type`s: `range`, `number`, `color`, `text`, `boolean`, `select` (with `options: [...]`). Values persist in the URL, so a tweaked board is shareable by link.
+
+## Handoff bundles
+
+When a board is ready to port into production code, pack it up:
+
+```bash
+boardwright handoff og-card --target "marketing landing hero"
+```
+
+This writes a directory containing the board JSX, the token snapshot, any shared components, a pixel-true PNG, and a `bundle.md` with a ready-to-paste prompt template. Drop the bundle into a Claude Code session on the target repo and ask it to port — no manual context-stitching.
 
 ## Project layout
 

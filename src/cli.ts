@@ -12,6 +12,7 @@ import { runDuplicate } from "./commands/duplicate.js";
 import { runRemove } from "./commands/remove.js";
 import { runRename } from "./commands/rename.js";
 import { runResize } from "./commands/resize.js";
+import { runHandoff } from "./commands/handoff.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(
@@ -136,6 +137,29 @@ program
   .action(async (name: string, size: string) => {
     await runResize({ name, size });
   });
+
+program
+  .command("handoff")
+  .argument("<name>", "Board name")
+  .option("-o, --out <dir>", "Output directory root (default ./out/handoff)")
+  .option("-s, --scale <number>", "Render scale factor (1 or 2)", "1")
+  .option("--port <port>", "Port for the transient server", "8765")
+  .option("--target <desc>", "Short description of the target (e.g. 'SwiftUI Home screen')")
+  .description("Package a board as a Claude Code handoff bundle (jsx + tokens + png + prompt)")
+  .action(
+    async (
+      name: string,
+      opts: { out?: string; scale: string; port: string; target?: string },
+    ) => {
+      await runHandoff({
+        board: name,
+        out: opts.out,
+        scale: Number(opts.scale),
+        port: Number(opts.port),
+        target: opts.target,
+      });
+    },
+  );
 
 program
   .command("auth")
