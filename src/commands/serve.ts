@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { startDevServer } from "../server/dev-server.js";
 
 export interface ServeOptions {
@@ -13,6 +14,7 @@ export async function runServe(opts: ServeOptions): Promise<void> {
   });
 
   console.log(`\u001b[32m\u2713\u001b[0m boardwright serving at ${server.url}`);
+  console.log(`  binary: ${fileURLToPath(import.meta.url)}  pid: ${process.pid}`);
   console.log("  Edit any .jsx/.html/.json/.svg — browser auto-reloads.");
   console.log("  Ctrl+C to stop.");
 

@@ -183,7 +183,13 @@ export async function startDevServer(options: {
   // Chat endpoint proxies user messages through @anthropic-ai/claude-agent-sdk,
   // which reuses the Claude Code session (subscription auth). No API key needed.
   app.use("/api/chat", async (req, res) => {
-    await handleChatRequest(req, res, { cwd });
+    console.log(`[api/chat] ${req.method} received`);
+    try {
+      await handleChatRequest(req, res, { cwd });
+    } catch (err) {
+      console.warn("[api/chat] handler threw:", err);
+      try { res.end(); } catch { /* ignore */ }
+    }
   });
 
   app.use("/__boardwright/comment", (req, res) => {
