@@ -335,13 +335,209 @@ html, body {
   white-space: nowrap;
   pointer-events: none;
 }
+#import-modal[hidden] { display: none; }
+#import-modal {
+  position: fixed; inset: 0; z-index: 100;
+  font-family: var(--bw-font-sans);
+}
+#import-modal .bw-modal-backdrop {
+  position: absolute; inset: 0;
+  background: rgba(20, 20, 20, 0.32);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+#import-modal .bw-modal-card {
+  position: relative;
+  width: 440px; max-width: calc(100vw - 32px);
+  margin: 12vh auto 0;
+  padding: 24px;
+  background: var(--bw-bg-1);
+  border: 1px solid var(--bw-line);
+  border-radius: 14px;
+  box-shadow: var(--bw-sh-xl);
+  color: var(--bw-fg);
+}
+#import-modal h3 {
+  margin: 0 0 6px;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+}
+#import-modal .bw-modal-hint {
+  margin: 0 0 14px;
+  color: var(--bw-fg-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+#import-modal input[type="url"],
+#import-modal input[type="text"],
+#import-modal input[type="number"] {
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid var(--bw-line);
+  border-radius: 7px;
+  font: inherit;
+  font-size: 13px;
+  background: var(--bw-bg-0, #fff);
+  color: var(--bw-fg);
+  box-sizing: border-box;
+  outline: none;
+  transition: border-color var(--bw-dur-fast) var(--bw-ease);
+}
+#import-modal input:focus { border-color: var(--bw-accent); }
+#import-modal .bw-modal-row {
+  display: flex; gap: 10px; margin-top: 10px;
+}
+#import-modal .bw-modal-row label {
+  flex: 1;
+  font-size: 11px;
+  color: var(--bw-fg-muted);
+  display: flex; flex-direction: column; gap: 5px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+#import-modal .bw-modal-row label input { font-size: 13px; text-transform: none; letter-spacing: 0; }
+#import-modal .bw-modal-error {
+  margin-top: 12px;
+  color: #c84b34;
+  font-size: 12px;
+  min-height: 16px;
+  font-family: var(--bw-font-mono);
+  word-break: break-word;
+}
+#import-modal .bw-modal-actions {
+  display: flex; gap: 8px; justify-content: flex-end;
+  margin-top: 18px;
+}
+#import-modal .bw-modal-actions button {
+  padding: 8px 16px;
+  border: 1px solid var(--bw-line);
+  background: var(--bw-bg-2);
+  border-radius: 7px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--bw-fg);
+  transition: background var(--bw-dur-fast) var(--bw-ease);
+}
+#import-modal .bw-modal-actions button:hover:not(:disabled) { background: var(--bw-bg-3); }
+#import-modal .bw-modal-actions button.primary {
+  background: var(--bw-accent, #2b6ef6);
+  color: #fff;
+  border-color: var(--bw-accent, #2b6ef6);
+}
+#import-modal .bw-modal-actions button.primary:hover:not(:disabled) {
+  background: var(--bw-accent-hover, #1f59d9);
+}
+#import-modal .bw-modal-actions button:disabled { opacity: 0.55; cursor: not-allowed; }
+#import-modal .bw-modal-loading {
+  display: none;
+  margin-top: 12px;
+  padding: 10px 12px;
+  background: var(--bw-bg-2);
+  border-radius: 7px;
+  font-size: 12px;
+  color: var(--bw-fg-muted);
+  font-family: var(--bw-font-mono);
+}
+#import-modal.loading .bw-modal-loading { display: block; }
+`;
+
+const IMPORT_MODAL_HTML = `
+<div id="import-modal" hidden>
+  <div class="bw-modal-backdrop"></div>
+  <div class="bw-modal-card">
+    <h3>Import URL</h3>
+    <p class="bw-modal-hint">Scrape a live website with Playwright and create a new board. Pixel-perfect, fully editable. Takes 10-30 seconds.</p>
+    <input id="import-url" type="url" placeholder="https://example.com" autocomplete="off" />
+    <div class="bw-modal-row">
+      <label>Name <input id="import-name" type="text" placeholder="auto" autocomplete="off" /></label>
+      <label>Width <input id="import-width" type="number" value="1440" min="320" max="3840" /></label>
+    </div>
+    <div class="bw-modal-error" id="import-error"></div>
+    <div class="bw-modal-actions">
+      <button id="import-cancel" type="button">Cancel</button>
+      <button id="import-submit" class="primary" type="button">Import</button>
+    </div>
+    <div class="bw-modal-loading">Scraping page, downloading assets... tab must stay open.</div>
+  </div>
+</div>`;
+
+const IMPORT_MODAL_JS = `
+(function(){
+  var modal = document.getElementById('import-modal');
+  if (!modal) return;
+  var backdrop = modal.querySelector('.bw-modal-backdrop');
+  var urlInput = document.getElementById('import-url');
+  var nameInput = document.getElementById('import-name');
+  var widthInput = document.getElementById('import-width');
+  var errEl = document.getElementById('import-error');
+  var cancelBtn = document.getElementById('import-cancel');
+  var submitBtn = document.getElementById('import-submit');
+  function open(){
+    modal.hidden = false;
+    modal.classList.remove('loading');
+    errEl.textContent = '';
+    urlInput.value = '';
+    if (nameInput) nameInput.value = '';
+    submitBtn.disabled = false;
+    cancelBtn.disabled = false;
+    setTimeout(function(){ urlInput.focus(); }, 40);
+  }
+  function close(){ modal.hidden = true; }
+  window.__bwOpenImport = open;
+  if (backdrop) backdrop.addEventListener('click', function(){ if (!modal.classList.contains('loading')) close(); });
+  cancelBtn.addEventListener('click', close);
+  document.addEventListener('keydown', function(e){
+    if (e.key === 'Escape' && !modal.hidden && !modal.classList.contains('loading')) close();
+  });
+  urlInput.addEventListener('keydown', function(e){
+    if (e.key === 'Enter') submitBtn.click();
+  });
+  submitBtn.addEventListener('click', async function(){
+    var u = (urlInput.value || '').trim();
+    if (!u) { errEl.textContent = 'enter a URL'; return; }
+    if (!/^https?:\\/\\//i.test(u)) u = 'https://' + u;
+    errEl.textContent = '';
+    modal.classList.add('loading');
+    submitBtn.disabled = true;
+    cancelBtn.disabled = true;
+    try {
+      var payload = {
+        url: u,
+        name: (nameInput.value || '').trim() || undefined,
+        width: Number(widthInput.value) || 1440,
+      };
+      var res = await fetch('/api/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      var data = await res.json().catch(function(){ return null; });
+      if (data && data.ok) {
+        window.location.href = '/';
+      } else {
+        var msg = (data && data.error) || ('HTTP ' + res.status);
+        errEl.textContent = msg;
+        modal.classList.remove('loading');
+        submitBtn.disabled = false;
+        cancelBtn.disabled = false;
+      }
+    } catch (e) {
+      errEl.textContent = (e && e.message) || String(e);
+      modal.classList.remove('loading');
+      submitBtn.disabled = false;
+      cancelBtn.disabled = false;
+    }
+  });
+})();
 `;
 
 export function renderOverviewHtml(cfg: BoardwrightConfig): string {
   const boards = cfg.boards;
 
   if (boards.length === 0) {
-    return `<!doctype html><html><head><meta charset="utf-8"><title>Boardwright</title>${UI_FONT_HEAD}<style>${OVERVIEW_CSS}</style></head><body><div id="empty">No boards configured. Add one to <code style="margin-left:8px">boardwright.config.js</code>.</div></body></html>`;
+    return `<!doctype html><html><head><meta charset="utf-8"><title>Boardwright</title>${UI_FONT_HEAD}<style>${OVERVIEW_CSS}</style></head><body><div id="empty">No boards yet. Run <code>boardwright add &lt;name&gt;</code> or click <button id="empty-import" style="margin-left:6px;padding:6px 12px;border:1px solid var(--bw-line);background:var(--bw-bg-2);border-radius:6px;cursor:pointer;font:inherit;font-size:12px">+ Import URL</button></div>${IMPORT_MODAL_HTML}<script>${IMPORT_MODAL_JS}</script><script>document.getElementById('empty-import').addEventListener('click',function(){window.__bwOpenImport&&window.__bwOpenImport();});</script></body></html>`;
   }
 
   // All layout + DOM mutation happens client-side so that live reloads
@@ -1975,12 +2171,21 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
       <button id="btn-in" title="Zoom in">+</button>
       <button id="btn-fit" title="Fit all">Fit</button>
       <button id="btn-reset" title="Reset">Reset</button>
+      <button id="btn-import" title="Scrape a live URL into a new board">+ Import URL</button>
     </div>
     <div id="panel">
       <div id="panel-tab">Controls</div>
       <div id="panel-body"></div>
     </div>
+    ${IMPORT_MODAL_HTML}
     <script>${script}</script>
+    <script>${IMPORT_MODAL_JS}</script>
+    <script>
+      (function(){
+        var b = document.getElementById('btn-import');
+        if (b) b.addEventListener('click', function(){ window.__bwOpenImport && window.__bwOpenImport(); });
+      })();
+    </script>
     <script src="/__boardwright/chat-ui.js"></script>
     <script src="/__boardwright/design-ui.js"></script>
   </body>

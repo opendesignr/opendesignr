@@ -417,6 +417,67 @@ export async function startDevServer(options: {
     }
   });
 
+  app.use("/api/import", async (req, res) => {
+    if (req.method !== "POST") {
+      res.statusCode = 405;
+      res.end("method not allowed");
+      return;
+    }
+    try {
+      const body = await new Promise<string>((resolve, reject) => {
+        let s = "";
+        req.on("data", (c) => (s += c));
+        req.on("end", () => resolve(s));
+        req.on("error", reject);
+      });
+      const payload = JSON.parse(body) as {
+        url?: string;
+        name?: string;
+        width?: number;
+        height?: number;
+        waitSelector?: string;
+        waitMs?: number;
+        force?: boolean;
+        assets?: boolean;
+        dismissPopups?: boolean;
+      };
+      if (!payload.url || typeof payload.url !== "string") {
+        res.statusCode = 400;
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ ok: false, error: "missing url" }));
+        return;
+      }
+      if (payload.url.length > 2048) {
+        res.statusCode = 400;
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ ok: false, error: "url too long" }));
+        return;
+      }
+      const { runImport } = await import("../commands/import.js");
+      const result = await runImport({
+        url: payload.url,
+        name: payload.name,
+        width: payload.width ?? 1440,
+        height: payload.height,
+        wait: payload.waitSelector,
+        waitMs: payload.waitMs ?? 2000,
+        force: payload.force ?? false,
+        assets: payload.assets !== false,
+        dismissPopups: payload.dismissPopups !== false,
+        maxNodes: 15000,
+        cwd,
+      });
+      res.statusCode = 200;
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ ok: true, ...result }));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      res.statusCode = 500;
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ ok: false, error: msg }));
+    }
+  });
+
   app.use("/__boardwright/boards.json", async (_req, res) => {
     const cfg = await loadConfig(cwd);
     res.setHeader("Content-Type", "application/json; charset=utf-8");

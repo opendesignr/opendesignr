@@ -13,6 +13,7 @@ import { runRemove } from "./commands/remove.js";
 import { runRename } from "./commands/rename.js";
 import { runResize } from "./commands/resize.js";
 import { runHandoff } from "./commands/handoff.js";
+import { runImport } from "./commands/import.js";
 import {
   runSkillsInstall,
   runSkillsList,
@@ -182,6 +183,54 @@ program
         scale: Number(opts.scale),
         port: Number(opts.port),
         target: opts.target,
+      });
+    },
+  );
+
+program
+  .command("import")
+  .argument("<url>", "Live URL to capture")
+  .option("--name <slug>", "Board slug override (default: derived from URL)")
+  .option("-w, --width <n>", "Viewport width", "1440")
+  .option("-h, --height <n>", "Override height (default: full page scrollHeight)")
+  .option("--wait <selector>", "CSS selector to wait for before scraping")
+  .option("--wait-ms <ms>", "Extra delay after load", "2000")
+  .option("--user-agent <ua>", "Override User-Agent header")
+  .option("--force", "Overwrite existing board")
+  .option("--no-assets", "Skip asset download (leave remote URLs)")
+  .option("--no-dismiss-popups", "Keep cookie banners / modals instead of auto-dismissing")
+  .option("--max-nodes <n>", "Hard cap on captured DOM nodes", "15000")
+  .description(
+    "Scrape a live URL into boards/imported-<slug>.jsx (pixel-perfect, editable)",
+  )
+  .action(
+    async (
+      url: string,
+      opts: {
+        name?: string;
+        width: string;
+        height?: string;
+        wait?: string;
+        waitMs: string;
+        userAgent?: string;
+        force?: boolean;
+        assets?: boolean;
+        dismissPopups?: boolean;
+        maxNodes: string;
+      },
+    ) => {
+      await runImport({
+        url,
+        name: opts.name,
+        width: Number(opts.width),
+        height: opts.height ? Number(opts.height) : undefined,
+        wait: opts.wait,
+        waitMs: Number(opts.waitMs),
+        userAgent: opts.userAgent,
+        force: !!opts.force,
+        assets: opts.assets !== false,
+        dismissPopups: opts.dismissPopups !== false,
+        maxNodes: Number(opts.maxNodes),
       });
     },
   );
