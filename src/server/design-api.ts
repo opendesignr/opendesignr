@@ -6,12 +6,34 @@ import { DESIGN_CATALOG } from "../commands/design-catalog.js";
 import { runDesignAdd, runDesignNew, runDesignRemove } from "../commands/design.js";
 
 const DS_DIR = "design-systems";
+const ACTIVE_FILE = ".active";
 const NAME_RE = /^[a-z0-9][a-z0-9.\-]*$/;
 
 interface InstalledEntry {
   name: string;
   curated: boolean;
   headline: string;
+}
+
+async function readActive(cwd: string): Promise<string | null> {
+  const f = resolve(cwd, DS_DIR, ACTIVE_FILE);
+  if (!existsSync(f)) return null;
+  const raw = (await readFile(f, "utf-8")).trim();
+  if (!raw || !NAME_RE.test(raw)) return null;
+  // Ignore stale pointer if the DS folder no longer exists.
+  if (!existsSync(resolve(cwd, DS_DIR, raw, "DESIGN.md"))) return null;
+  return raw;
+}
+
+async function writeActive(cwd: string, name: string | null): Promise<void> {
+  const dir = resolve(cwd, DS_DIR);
+  if (!existsSync(dir)) await mkdir(dir, { recursive: true });
+  const f = resolve(dir, ACTIVE_FILE);
+  if (name === null) {
+    if (existsSync(f)) await writeFile(f, "", "utf-8");
+    return;
+  }
+  await writeFile(f, name + "\n", "utf-8");
 }
 
 async function readBody(req: IncomingMessage, limitBytes = 512_000): Promise<string> {
@@ -80,7 +102,33 @@ export async function handleDesignApi(
         description: e.description,
         installed: installedNames.has(e.slug),
       }));
-      sendJson(res, 200, { installed, catalog });
+      const active = await readActive(cwd);
+      sendJson(res, 200, { installed, catalog, active });
+      return;
+    }
+
+    if (subpath === "/active" && req.method === "GET") {
+      const active = await readActive(cwd);
+      sendJson(res, 200, { ok: true, active });
+      return;
+    }
+
+    if (subpath === "/active" && req.method === "PUT") {
+      const body = await readBody(req);
+      const { name } = JSON.parse(body) as { name?: string | null };
+      if (name === null || name === "") {
+        await writeActive(cwd, null);
+        sendJson(res, 200, { ok: true, active: null });
+        return;
+      }
+      if (typeof name !== "string" || !NAME_RE.test(name)) {
+        return sendJson(res, 400, { ok: false, reason: "invalid name" });
+      }
+      if (!existsSync(resolve(cwd, DS_DIR, name, "DESIGN.md"))) {
+        return sendJson(res, 404, { ok: false, reason: "design system not installed" });
+      }
+      await writeActive(cwd, name);
+      sendJson(res, 200, { ok: true, active: name });
       return;
     }
 
@@ -137,7 +185,9 @@ export async function handleDesignApi(
       if (!name || !NAME_RE.test(name)) {
         return sendJson(res, 400, { ok: false, reason: "invalid name" });
       }
+      const activeBefore = await readActive(cwd);
       await runDesignRemove({ name, cwd });
+      if (activeBefore === name) await writeActive(cwd, null);
       sendJson(res, 200, { ok: true, name });
       return;
     }

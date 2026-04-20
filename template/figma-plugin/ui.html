@@ -1,0 +1,72 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  body { font-family: -apple-system, "SF Pro Text", Inter, sans-serif; margin: 0; padding: 16px; color: #111; }
+  h2 { margin: 0 0 8px; font-size: 14px; }
+  p { font-size: 12px; color: #555; margin: 0 0 12px; }
+  textarea { width: 100%; min-height: 160px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; padding: 8px; box-sizing: border-box; border: 1px solid #ddd; border-radius: 6px; }
+  .row { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+  button { font: inherit; padding: 8px 14px; border: 0; border-radius: 6px; background: #18a0fb; color: white; cursor: pointer; }
+  button.secondary { background: #eee; color: #111; }
+  .status { font-size: 12px; color: #555; flex: 1; }
+  .status.ok { color: #0a7a2a; }
+  .status.err { color: #b02a2a; }
+  input[type=file] { font-size: 12px; }
+</style>
+</head>
+<body>
+<h2>Boardwright Import</h2>
+<p>Paste the contents of <code>boardwright.figma.json</code> below, or use the file picker. The plugin creates editable frames/text on the current page.</p>
+<textarea id="payload" placeholder='{"version":1,"generator":"boardwright-export", …}'></textarea>
+<div class="row">
+  <input type="file" id="file" accept="application/json" />
+</div>
+<div class="row">
+  <button id="import">Import</button>
+  <button id="cancel" class="secondary">Close</button>
+  <span class="status" id="status"></span>
+</div>
+<script>
+  const ta = document.getElementById("payload");
+  const status = document.getElementById("status");
+  const fileInput = document.getElementById("file");
+
+  fileInput.addEventListener("change", async (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    const text = await f.text();
+    ta.value = text;
+    status.className = "status";
+    status.textContent = `Loaded ${f.name} (${(f.size/1024).toFixed(1)} KB)`;
+  });
+
+  document.getElementById("import").onclick = () => {
+    const text = ta.value.trim();
+    if (!text) {
+      status.className = "status err";
+      status.textContent = "Paste the JSON payload or pick a file first.";
+      return;
+    }
+    status.className = "status";
+    status.textContent = "Importing…";
+    parent.postMessage({ pluginMessage: { type: "import", payload: text } }, "*");
+  };
+
+  document.getElementById("cancel").onclick = () => parent.postMessage({ pluginMessage: { type: "close" } }, "*");
+
+  onmessage = (e) => {
+    const msg = e.data.pluginMessage;
+    if (!msg) return;
+    if (msg.type === "done") {
+      status.className = "status ok";
+      status.textContent = `Imported "${msg.name}" ✓`;
+    } else if (msg.type === "error") {
+      status.className = "status err";
+      status.textContent = msg.message;
+    }
+  };
+</script>
+</body>
+</html>

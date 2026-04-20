@@ -97,6 +97,14 @@ export function serializeConfig(cfg: BoardwrightConfig): string {
     if (typeof b.scale === "number") {
       lines.push(`      scale: ${b.scale},`);
     }
+    if (Array.isArray(b.breakpoints) && b.breakpoints.length > 0) {
+      lines.push(`      breakpoints: [`);
+      for (const bp of b.breakpoints) {
+        const heightPart = typeof bp.height === "number" ? `, height: ${bp.height}` : "";
+        lines.push(`        { label: ${JSON.stringify(bp.label)}, width: ${bp.width}${heightPart} },`);
+      }
+      lines.push(`      ],`);
+    }
     lines.push("    },");
   }
   lines.push("  ],");

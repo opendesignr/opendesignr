@@ -35,6 +35,8 @@
     "@anthropic-ai/claude-agent-sdk": "^0.2.114",
     "@anthropic-ai/sdk": "^0.90.0",
     "@modelcontextprotocol/sdk": "^1.29.0",
+    "@openai/codex-sdk": "^0.121.0",
+    "archiver": "^7.0.1",
     "chokidar": "^4.0.3",
     "commander": "^12.1.0",
     "connect": "^3.7.0",
@@ -42,6 +44,7 @@
     "serve-static": "^1.16.2"
   },
   "devDependencies": {
+    "@types/archiver": "^7.0.0",
     "@types/connect": "^3.4.38",
     "@types/node": "^22.10.0",
     "@types/serve-static": "^1.15.7",

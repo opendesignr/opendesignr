@@ -14,6 +14,12 @@ import { runRename } from "./commands/rename.js";
 import { runResize } from "./commands/resize.js";
 import { runHandoff } from "./commands/handoff.js";
 import { runImport } from "./commands/import.js";
+import { runExportCommand } from "./commands/export.js";
+import {
+  runBreakpointAdd,
+  runBreakpointList,
+  runBreakpointRemove,
+} from "./commands/breakpoint.js";
 import {
   runSkillsInstall,
   runSkillsList,
@@ -59,10 +65,20 @@ program
   .command("serve")
   .option("-p, --port <port>", "Port to listen on", "8765")
   .option("--host <host>", "Host to bind", "localhost")
+  .option(
+    "--provider <id>",
+    "Chat backend: claude (Anthropic) or codex (OpenAI ChatGPT subscription)",
+  )
   .description("Start the dev server with live reload")
-  .action(async (opts: { port: string; host: string }) => {
-    await runServe({ port: Number(opts.port), host: opts.host });
-  });
+  .action(
+    async (opts: { port: string; host: string; provider?: string }) => {
+      await runServe({
+        port: Number(opts.port),
+        host: opts.host,
+        provider: opts.provider,
+      });
+    },
+  );
 
 program
   .command("render")
@@ -188,6 +204,80 @@ program
   );
 
 program
+  .command("export")
+  .argument(
+    "[board]",
+    "Board name to export (omit if project has exactly one board, or use --all-boards)",
+  )
+  .option(
+    "-f, --format <fmt...>",
+    "One or more of: zip | agent | html | react | figma | vite | next | png | jpeg | pdf | all (comma-separated or repeated)",
+    ["zip"],
+  )
+  .option("-o, --out <dir>", "Output root directory (default ./out/export)")
+  .option("-s, --scale <number>", "Render scale factor (1 or 2) for embedded previews", "1")
+  .option(
+    "--port <port>",
+    "Port for the transient dev server (0 = OS picks a free port)",
+    "0",
+  )
+  .option("--all-boards", "Export every board in the project")
+  .option(
+    "--target <desc>",
+    "Free-text hint propagated into the agent bundle's EXPORT.md",
+  )
+  .option(
+    "--react-style <style>",
+    "Clean-React emitter style: css-modules | tailwind | styled | inline",
+    "css-modules",
+  )
+  .option(
+    "--figma-mode <mode>",
+    "Figma emitter mode: plugin-json | svg-fallback",
+    "plugin-json",
+  )
+  .option(
+    "--responsive <mode>",
+    "Responsive wrapper: off (default, pixel-perfect) | scale (transform:scale wrapper — shrinks proportionally) | breakpoints (emits @media queries from per-breakpoint IR captures; requires boardwright.config.js breakpoints — see `boardwright breakpoint add`). Currently applies to html (vite/next get breakpoints emit in a follow-up).",
+    "off",
+  )
+  .option("--open", "On macOS, open the output directory when done")
+  .description(
+    "Export board(s) to ZIP, AI-agent bundle, HTML+CSS, clean React, Figma, Vite/Next starter, or raster PNG/JPEG/PDF",
+  )
+  .action(
+    async (
+      board: string | undefined,
+      opts: {
+        format: string[];
+        out?: string;
+        scale: string;
+        port: string;
+        allBoards?: boolean;
+        target?: string;
+        reactStyle?: string;
+        figmaMode?: string;
+        responsive?: string;
+        open?: boolean;
+      },
+    ) => {
+      await runExportCommand({
+        board,
+        allBoards: opts.allBoards,
+        formats: opts.format,
+        out: opts.out,
+        scale: Number(opts.scale),
+        port: Number(opts.port),
+        target: opts.target,
+        reactStyle: opts.reactStyle,
+        figmaMode: opts.figmaMode,
+        responsive: opts.responsive,
+        open: opts.open,
+      });
+    },
+  );
+
+program
   .command("import")
   .argument("<url>", "Live URL to capture")
   .option("--name <slug>", "Board slug override (default: derived from URL)")
@@ -235,15 +325,69 @@ program
     },
   );
 
+const breakpoint = program
+  .command("breakpoint")
+  .alias("bp")
+  .description("Manage responsive breakpoints on a board (for --responsive=breakpoints export)");
+
+breakpoint
+  .command("add")
+  .argument("<board>", "Board name")
+  .argument("<label>", "Breakpoint label (kebab-case, e.g. md, sm)")
+  .argument("<width>", "Viewport width in pixels")
+  .argument("[height]", "Optional height in pixels (defaults to board's base height)")
+  .description("Add a responsive breakpoint to a board")
+  .action(async (board: string, label: string, width: string, height?: string) => {
+    await runBreakpointAdd({
+      board,
+      label,
+      width: Number(width),
+      height: height !== undefined ? Number(height) : undefined,
+    });
+  });
+
+breakpoint
+  .command("remove")
+  .alias("rm")
+  .argument("<board>", "Board name")
+  .argument("<label>", "Breakpoint label")
+  .description("Remove a breakpoint from a board")
+  .action(async (board: string, label: string) => {
+    await runBreakpointRemove({ board, label });
+  });
+
+breakpoint
+  .command("list")
+  .alias("ls")
+  .argument("[board]", "Board name (defaults to all boards)")
+  .description("List breakpoints declared on a board")
+  .action(async (board?: string) => {
+    await runBreakpointList({ board });
+  });
+
 program
   .command("auth")
-  .description("Store an Anthropic API key so the browser chat drawer can call Claude")
-  .option("--key <sk-ant-...>", "Set the key non-interactively")
-  .option("--show", "Show the currently-configured key (masked)")
-  .option("--remove", "Remove the stored key")
-  .action(async (opts: { key?: string; show?: boolean; remove?: boolean }) => {
-    await runAuth(opts);
-  });
+  .description(
+    "Authenticate the chat drawer (Anthropic key for Claude, or `codex login` OAuth for Codex)",
+  )
+  .option(
+    "--provider <id>",
+    "claude (default) or codex (ChatGPT subscription via `codex login`)",
+    "claude",
+  )
+  .option("--key <sk-ant-...>", "Set the Anthropic key non-interactively (claude only)")
+  .option("--show", "Show the currently-configured credentials (masked)")
+  .option("--remove", "Remove stored credentials for the selected provider")
+  .action(
+    async (opts: {
+      key?: string;
+      show?: boolean;
+      remove?: boolean;
+      provider?: string;
+    }) => {
+      await runAuth(opts);
+    },
+  );
 
 const skills = program
   .command("skills")

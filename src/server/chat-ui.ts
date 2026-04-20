@@ -15,12 +15,14 @@ export const CHAT_UI_SCRIPT = String.raw`
     sending: false,
     sessionId: null,  // Claude Code session id — pass as resume on each turn
     attachment: null, // { board, tag, text, rect, styles, html } when user selected an element
+    fileAttachments: [], // [{ name, path, url, mime, size }] — files added via +/paste/drop
     selectMode: false,
     tweakMode: false,
     tweakCallback: null,  // function(picked) called by onClick when tweakMode is on
     activeJobId: null, // server-assigned job id while a job is running (null after 'end'/'error')
     lastSeq: 0,        // highest SSE 'id:' seen — used to resume after F5
     recentJobs: [],    // up to N recent jobIds (oldest→newest) so we can replay transcripts on F5
+    uploading: false,  // true while POST /api/upload is in flight
   };
 
   // Persist enough state that F5 mid-chat reconstructs the transcript from the
@@ -113,8 +115,52 @@ export const CHAT_UI_SCRIPT = String.raw`
     'box-shadow:0 0 0 3px var(--bw-accent-soft);'
   );
   title.appendChild(dot);
-  title.appendChild(document.createTextNode('Claude · Boardwright'));
+  var titleLabel = document.createTextNode('Boardwright');
+  title.appendChild(titleLabel);
+  var providerBadge = el('span',
+    'font-size:10.5px;font-weight:600;letter-spacing:0.5px;text-transform:uppercase;' +
+    'color:var(--bw-fg-subtle);background:var(--bw-bg-2);border:1px solid var(--bw-line-subtle);' +
+    'padding:2px 7px;border-radius:var(--bw-r-full);font-family:var(--bw-font-mono);',
+    '…'
+  );
+  title.appendChild(providerBadge);
   header.appendChild(title);
+  // Resolve the active backend so the badge reads "via Claude" / "via Codex".
+  // Endpoint is server-static so a single fetch on mount suffices; failure
+  // leaves the placeholder dot in place rather than blocking the UI.
+  fetch('/api/chat/provider', { cache: 'no-store' })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (info) {
+      if (info && info.displayName) {
+        providerBadge.textContent = 'via ' + info.displayName;
+      } else {
+        providerBadge.style.display = 'none';
+      }
+    })
+    .catch(function () { providerBadge.style.display = 'none'; });
+  var actions = el('div', 'display:flex;align-items:center;gap:var(--bw-s-2);');
+  var newChatBtn = el('div',
+    'cursor:pointer;color:var(--bw-fg-subtle);font-size:12.5px;font-weight:600;' +
+    'letter-spacing:0.2px;padding:4px 10px;border:1px solid var(--bw-line);' +
+    'border-radius:var(--bw-r-md);background:var(--bw-bg-2);user-select:none;' +
+    'transition:color var(--bw-dur-fast) var(--bw-ease),' +
+              'border-color var(--bw-dur-fast) var(--bw-ease),' +
+              'background var(--bw-dur-fast) var(--bw-ease);',
+    '+ New'
+  );
+  newChatBtn.title = 'Start a new chat (clears context)';
+  newChatBtn.onmouseenter = function () {
+    newChatBtn.style.color = 'var(--bw-fg)';
+    newChatBtn.style.borderColor = 'var(--bw-line-strong)';
+    newChatBtn.style.background = 'var(--bw-bg-1)';
+  };
+  newChatBtn.onmouseleave = function () {
+    newChatBtn.style.color = 'var(--bw-fg-subtle)';
+    newChatBtn.style.borderColor = 'var(--bw-line)';
+    newChatBtn.style.background = 'var(--bw-bg-2)';
+  };
+  newChatBtn.onclick = function () { newChat(); };
+  actions.appendChild(newChatBtn);
   var closeBtn = el('div',
     'cursor:pointer;color:var(--bw-fg-subtle);font-size:20px;line-height:1;padding:0 4px;' +
     'transition:color var(--bw-dur-fast) var(--bw-ease);',
@@ -123,7 +169,8 @@ export const CHAT_UI_SCRIPT = String.raw`
   closeBtn.onmouseenter = function () { closeBtn.style.color = 'var(--bw-fg)'; };
   closeBtn.onmouseleave = function () { closeBtn.style.color = 'var(--bw-fg-subtle)'; };
   closeBtn.onclick = function () { toggle(); };
-  header.appendChild(closeBtn);
+  actions.appendChild(closeBtn);
+  header.appendChild(actions);
   drawer.appendChild(header);
 
   // messages list
@@ -147,9 +194,40 @@ export const CHAT_UI_SCRIPT = String.raw`
     'font:inherit;color:inherit;min-height:20px;max-height:160px;' +
     'font-family:var(--bw-font-sans);'
   );
-  input.placeholder = 'Ask Claude about your canvas… (⌘↩ to send)';
+  input.placeholder = 'Ask about your canvas… (⌘↩ to send)';
   input.onfocus = function () { inputWrap.style.borderColor = 'var(--bw-accent)'; };
   input.onblur = function () { inputWrap.style.borderColor = 'var(--bw-line)'; };
+
+  // + button — opens a hidden <input type=file> so the user can pick assets
+  // without leaving the drawer. Styled as a muted circular glyph that lives
+  // at the left edge of the input wrap, aligned with the textarea baseline.
+  var plusBtn = el('div',
+    'width:26px;height:26px;border-radius:var(--bw-r-full);' +
+    'display:flex;align-items:center;justify-content:center;' +
+    'cursor:pointer;color:var(--bw-fg-subtle);font-size:18px;line-height:1;' +
+    'border:1px solid var(--bw-line);background:var(--bw-bg-1);flex-shrink:0;' +
+    'transition:color var(--bw-dur-fast) var(--bw-ease),border-color var(--bw-dur-fast) var(--bw-ease);',
+    '+'
+  );
+  plusBtn.title = 'Attach files (images, PDF, SVG)';
+  plusBtn.onmouseenter = function () {
+    plusBtn.style.color = 'var(--bw-fg)';
+    plusBtn.style.borderColor = 'var(--bw-line-strong)';
+  };
+  plusBtn.onmouseleave = function () {
+    plusBtn.style.color = 'var(--bw-fg-subtle)';
+    plusBtn.style.borderColor = 'var(--bw-line)';
+  };
+  var fileInput = document.createElement('input');
+  fileInput.type = 'file';
+  fileInput.multiple = true;
+  fileInput.accept = 'image/*,application/pdf,.svg';
+  fileInput.style.cssText = 'position:absolute;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;';
+  plusBtn.onclick = function () { fileInput.click(); };
+  fileInput.onchange = function () {
+    if (fileInput.files && fileInput.files.length) addFiles(fileInput.files);
+    fileInput.value = '';
+  };
   var sendBtn = el('div',
     'padding:6px 14px;border-radius:var(--bw-r-md);background:var(--bw-accent);color:#fff;' +
     'font-weight:600;font-size:12.5px;cursor:pointer;flex-shrink:0;user-select:none;' +
@@ -158,15 +236,36 @@ export const CHAT_UI_SCRIPT = String.raw`
     'transition:background var(--bw-dur-fast) var(--bw-ease);',
     'Send'
   );
-  sendBtn.onmouseenter = function () { if (!state.sending) sendBtn.style.background = 'var(--bw-accent-hover)'; };
-  sendBtn.onmouseleave = function () { sendBtn.style.background = 'var(--bw-accent)'; };
-  sendBtn.onclick = submit;
+  sendBtn.onmouseenter = function () {
+    if (state.sending) return;
+    sendBtn.style.background = 'var(--bw-accent-hover)';
+  };
+  sendBtn.onmouseleave = function () {
+    if (state.sending) return;
+    sendBtn.style.background = 'var(--bw-accent)';
+  };
+  sendBtn.onclick = function () {
+    // Same button does double duty: Send when idle, Stop while a job runs.
+    // We only expose Stop when we have an activeJobId to abort — during the
+    // tiny gap between submit() and the server's first 'job' SSE frame, the
+    // button falls through to a no-op.
+    if (state.sending) {
+      if (state.activeJobId) abortActiveJob();
+      return;
+    }
+    submit();
+  };
+  inputWrap.appendChild(plusBtn);
   inputWrap.appendChild(input);
   inputWrap.appendChild(sendBtn);
+  drawer.appendChild(fileInput);
 
-  // Attachment slot — lives ABOVE inputWrap so the chip sits just over the
-  // textarea (matches Cursor / ChatGPT-style attachment UI).
-  var attachSlot = el('div', 'margin-bottom:var(--bw-s-2);');
+  // Attachment slot — lives ABOVE inputWrap so chips sit just over the
+  // textarea (matches Cursor / ChatGPT-style attachment UI). Renders the
+  // element-selection chip and any file chips side by side.
+  var attachSlot = el('div',
+    'margin-bottom:var(--bw-s-2);display:flex;flex-wrap:wrap;gap:6px;'
+  );
   footer.appendChild(attachSlot);
   footer.appendChild(inputWrap);
 
@@ -189,20 +288,34 @@ export const CHAT_UI_SCRIPT = String.raw`
   }
   addHintKey('T', 'chat');
   hint.appendChild(document.createTextNode(' · '));
-  addHintKey('S', 'select element');
+  addHintKey('S', 'select');
   hint.appendChild(document.createTextNode(' · '));
-  addHintKey('Esc', 'close');
+  addHintKey('A', 'assets');
+  hint.appendChild(document.createTextNode(' · type '));
+  addHintKey('@', 'pick asset');
   footer.appendChild(hint);
   drawer.appendChild(footer);
 
   function renderAttachment() {
     while (attachSlot.firstChild) attachSlot.removeChild(attachSlot.firstChild);
-    if (!state.attachment) return;
-    var a = state.attachment;
+    if (state.attachment) attachSlot.appendChild(renderElementChip(state.attachment));
+    for (var i = 0; i < state.fileAttachments.length; i++) {
+      attachSlot.appendChild(renderFileChip(state.fileAttachments[i], i));
+    }
+    if (state.uploading) {
+      attachSlot.appendChild(el('div',
+        'font-size:11px;color:var(--bw-fg-subtle);padding:6px 10px;align-self:center;' +
+        'font-family:var(--bw-font-mono);letter-spacing:0.1px;',
+        'Uploading…'
+      ));
+    }
+  }
+
+  function renderElementChip(a) {
     var chip = el('div',
       'display:flex;align-items:center;gap:var(--bw-s-2);padding:8px 12px;' +
       'background:var(--bw-accent-soft);border:1px solid rgba(0,47,167,0.28);border-radius:var(--bw-r-md);' +
-      'font-size:12px;color:var(--bw-fg);'
+      'font-size:12px;color:var(--bw-fg);max-width:100%;'
     );
     var swatch = el('span',
       'width:10px;height:10px;border-radius:2px;flex-shrink:0;box-shadow:0 0 0 1px rgba(12,10,8,0.14);background:' +
@@ -217,6 +330,53 @@ export const CHAT_UI_SCRIPT = String.raw`
     }
     var boardHint = el('span', 'color:var(--bw-fg-subtle);font-size:11px;margin-left:6px;font-family:var(--bw-font-mono);', '· ' + a.board);
     label.appendChild(boardHint);
+    chip.appendChild(swatch);
+    chip.appendChild(label);
+    chip.appendChild(makeChipClose(function () {
+      state.attachment = null;
+      clearPinnedOverlay();
+      renderAttachment();
+    }));
+    return chip;
+  }
+
+  function renderFileChip(f, idx) {
+    var chip = el('div',
+      'display:flex;align-items:center;gap:8px;padding:4px 10px 4px 4px;' +
+      'background:var(--bw-bg-2);border:1px solid var(--bw-line);border-radius:var(--bw-r-md);' +
+      'font-size:12px;color:var(--bw-fg);max-width:100%;'
+    );
+    if (f.mime && f.mime.indexOf('image/') === 0) {
+      var img = document.createElement('img');
+      img.src = f.url;
+      img.alt = f.name;
+      img.style.cssText =
+        'width:28px;height:28px;object-fit:cover;border-radius:var(--bw-r-xs);flex-shrink:0;' +
+        'background:var(--bw-bg-0);';
+      chip.appendChild(img);
+    } else {
+      var badge = el('span',
+        'width:28px;height:28px;border-radius:var(--bw-r-xs);background:var(--bw-bg-0);' +
+        'display:flex;align-items:center;justify-content:center;font-family:var(--bw-font-mono);' +
+        'font-size:9px;color:var(--bw-fg-subtle);letter-spacing:0.2px;flex-shrink:0;',
+        ((f.mime || '').split('/')[1] || 'file').slice(0, 4).toUpperCase()
+      );
+      chip.appendChild(badge);
+    }
+    var label = el('span',
+      'min-width:0;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'
+    );
+    label.title = f.name;
+    label.textContent = f.name;
+    chip.appendChild(label);
+    chip.appendChild(makeChipClose(function () {
+      state.fileAttachments.splice(idx, 1);
+      renderAttachment();
+    }));
+    return chip;
+  }
+
+  function makeChipClose(onClick) {
     var close = el('span',
       'cursor:pointer;color:var(--bw-fg-subtle);font-size:16px;line-height:1;padding:0 2px;flex-shrink:0;' +
       'transition:color var(--bw-dur-fast) var(--bw-ease);',
@@ -224,16 +384,358 @@ export const CHAT_UI_SCRIPT = String.raw`
     );
     close.onmouseenter = function () { close.style.color = 'var(--bw-fg)'; };
     close.onmouseleave = function () { close.style.color = 'var(--bw-fg-subtle)'; };
-    close.onclick = function () {
-      state.attachment = null;
-      clearPinnedOverlay();
-      renderAttachment();
-    };
-    chip.appendChild(swatch);
-    chip.appendChild(label);
-    chip.appendChild(close);
-    attachSlot.appendChild(chip);
+    close.onclick = onClick;
+    return close;
   }
+
+  // Shared entry point for +/paste/drop. Uploads each file to /api/upload,
+  // appends the response entries to state.fileAttachments. All three callers
+  // end up here so behavior stays consistent.
+  function addFiles(fileList) {
+    var files = [];
+    for (var i = 0; i < fileList.length; i++) files.push(fileList[i]);
+    if (!files.length) return;
+    var fd = new FormData();
+    for (var j = 0; j < files.length; j++) fd.append('file', files[j], files[j].name || 'pasted');
+    state.uploading = true;
+    renderAttachment();
+    fetch('/api/upload', { method: 'POST', body: fd })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, json: j }; }); })
+      .then(function (res) {
+        state.uploading = false;
+        if (!res.ok || !res.json || res.json.ok === false) {
+          var msg = (res.json && res.json.error) || ('HTTP ' + res.ok);
+          pushUploadError('Upload failed: ' + msg);
+          renderAttachment();
+          return;
+        }
+        var uploaded = res.json.files || [];
+        for (var k = 0; k < uploaded.length; k++) state.fileAttachments.push(uploaded[k]);
+        if (res.json.errors && res.json.errors.length) {
+          pushUploadError(
+            'Some files were rejected: ' +
+            res.json.errors.map(function (e) { return e.filename + ' (' + e.reason + ')'; }).join(', ')
+          );
+        }
+        renderAttachment();
+        if (window.__bwAssets && typeof window.__bwAssets.refresh === 'function') {
+          try { window.__bwAssets.refresh(); } catch (_) {}
+        }
+      })
+      .catch(function (err) {
+        state.uploading = false;
+        pushUploadError('Upload failed: ' + (err && err.message ? err.message : err));
+        renderAttachment();
+      });
+  }
+
+  function pushUploadError(msg) {
+    var row = el('div',
+      'align-self:flex-start;max-width:94%;background:var(--bw-danger-soft);' +
+      'border:1px solid rgba(176,27,62,0.28);' +
+      'color:var(--bw-danger-fg);padding:8px 12px;border-radius:var(--bw-r-md);font-size:12px;' +
+      'white-space:pre-wrap;',
+      msg
+    );
+    list.appendChild(row);
+    scrollDown();
+  }
+
+  // ------------------------------------------------------------------
+  // @-mention — type @ in the textarea to filter the asset library and
+  // attach a file by name. Depends on the assets drawer exposing
+  // window.__bwAssets.getItems() (eager-loaded on page boot).
+  // ------------------------------------------------------------------
+  var mentionState = {
+    active: false,
+    query: '',
+    anchor: -1,     // textarea index of the '@' that started the token
+    items: [],
+    selected: 0,
+  };
+  var mentionMenu = el('div',
+    'position:fixed;z-index:99998;background:var(--bw-bg-1);' +
+    'border:1px solid var(--bw-line);border-radius:var(--bw-r-md);' +
+    'box-shadow:0 12px 30px rgba(12,10,8,0.20),0 4px 10px rgba(12,10,8,0.10);' +
+    'max-height:260px;overflow-y:auto;min-width:260px;' +
+    'display:none;padding:4px 0;font:500 13px/1.4 var(--bw-font-sans);'
+  );
+  document.body.appendChild(mentionMenu);
+
+  function getAssetsList() {
+    if (window.__bwAssets && typeof window.__bwAssets.getItems === 'function') {
+      return window.__bwAssets.getItems();
+    }
+    return [];
+  }
+
+  function updateMention() {
+    var text = input.value;
+    var caret = input.selectionStart || 0;
+    var upto = text.slice(0, caret);
+    // @-token starts at the beginning of input OR after whitespace. Asset
+    // filenames are slugified (no whitespace or '@'), so ending at either
+    // keeps the match unambiguous.
+    var m = /(?:^|\s)@([^\s@]*)$/.exec(upto);
+    if (!m) { hideMention(); return; }
+    var query = m[1];
+    // Compute absolute index of '@' by re-finding the match start.
+    var tokenLen = query.length + 1; // '@' + query
+    var anchor = upto.length - tokenLen;
+    mentionState.active = true;
+    mentionState.query = query;
+    mentionState.anchor = anchor;
+    filterMentionItems();
+  }
+
+  function filterMentionItems() {
+    var all = getAssetsList();
+    var q = mentionState.query.toLowerCase();
+    var matches = [];
+    for (var i = 0; i < all.length; i++) {
+      if (!q || all[i].name.toLowerCase().indexOf(q) >= 0) matches.push(all[i]);
+      if (matches.length >= 12) break;
+    }
+    mentionState.items = matches;
+    if (mentionState.selected >= matches.length) mentionState.selected = 0;
+    renderMention();
+  }
+
+  function renderMention() {
+    mentionMenu.textContent = '';
+    if (!mentionState.items.length) {
+      var empty = el('div',
+        'padding:10px 14px;font-size:12px;color:var(--bw-fg-subtle);',
+        getAssetsList().length
+          ? 'No assets match @' + mentionState.query
+          : 'No assets yet — upload via the Assets panel (A)'
+      );
+      mentionMenu.appendChild(empty);
+    } else {
+      for (var i = 0; i < mentionState.items.length; i++) {
+        mentionMenu.appendChild(mentionRow(mentionState.items[i], i));
+      }
+    }
+    positionMention();
+    mentionMenu.style.display = 'block';
+  }
+
+  function mentionRow(item, idx) {
+    var sel = idx === mentionState.selected;
+    var row = el('div',
+      'display:flex;align-items:center;gap:10px;padding:6px 12px;cursor:pointer;' +
+      'transition:background var(--bw-dur-fast) var(--bw-ease);' +
+      'background:' + (sel ? 'var(--bw-accent-soft)' : 'transparent') + ';'
+    );
+    if (item.mime && item.mime.indexOf('image/') === 0) {
+      var img = document.createElement('img');
+      img.src = item.url;
+      img.alt = item.name;
+      img.style.cssText =
+        'width:26px;height:26px;object-fit:cover;border-radius:3px;flex-shrink:0;' +
+        'background:var(--bw-bg-0);';
+      row.appendChild(img);
+    } else {
+      var badge = el('span',
+        'width:26px;height:26px;border-radius:3px;background:var(--bw-bg-0);' +
+        'display:flex;align-items:center;justify-content:center;font-family:var(--bw-font-mono);' +
+        'font-size:9px;color:var(--bw-fg-subtle);flex-shrink:0;',
+        ((item.mime || '').split('/')[1] || 'file').slice(0, 4).toUpperCase()
+      );
+      row.appendChild(badge);
+    }
+    var name = el('span',
+      'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--bw-fg);',
+      item.name
+    );
+    row.appendChild(name);
+    var size = el('span',
+      'font-family:var(--bw-font-mono);font-size:10.5px;color:var(--bw-fg-subtle);',
+      formatMentionSize(item.size)
+    );
+    row.appendChild(size);
+    row.onmouseenter = function () {
+      mentionState.selected = idx;
+      renderMention();
+    };
+    row.onmousedown = function (e) {
+      // Prevent focus leaving textarea before we rewrite it.
+      e.preventDefault();
+      selectMention(idx);
+    };
+    return row;
+  }
+
+  function formatMentionSize(bytes) {
+    if (!bytes && bytes !== 0) return '';
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+  }
+
+  function positionMention() {
+    var r = input.getBoundingClientRect();
+    var width = Math.max(r.width, 260);
+    mentionMenu.style.width = width + 'px';
+    mentionMenu.style.left = Math.max(8, Math.min(window.innerWidth - width - 8, r.left)) + 'px';
+    // Prefer opening upward above the textarea; this keeps the caret visible.
+    mentionMenu.style.top = 'auto';
+    mentionMenu.style.bottom = (window.innerHeight - r.top + 6) + 'px';
+  }
+
+  function hideMention() {
+    mentionState.active = false;
+    mentionState.items = [];
+    mentionMenu.style.display = 'none';
+  }
+
+  function selectMention(idx) {
+    var item = mentionState.items[idx];
+    if (!item) return;
+    var text = input.value;
+    var caret = input.selectionStart || 0;
+    var before = text.slice(0, mentionState.anchor);
+    var after = text.slice(caret);
+    var insert = '@' + item.name + ' ';
+    input.value = before + insert + after;
+    var newCaret = before.length + insert.length;
+    try { input.setSelectionRange(newCaret, newCaret); } catch (_) {}
+    input.focus();
+    var dup = false;
+    for (var i = 0; i < state.fileAttachments.length; i++) {
+      if (state.fileAttachments[i].path === item.path) { dup = true; break; }
+    }
+    if (!dup) {
+      state.fileAttachments.push({
+        name: item.name, path: item.path, url: item.url, mime: item.mime, size: item.size,
+      });
+      renderAttachment();
+    }
+    hideMention();
+  }
+
+  // Keydown handler registered BEFORE the existing Ctrl+Enter handler so
+  // Enter/Tab on an open mention menu selects instead of submitting.
+  input.addEventListener('keydown', function (e) {
+    if (!mentionState.active) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      mentionState.selected = Math.min(mentionState.items.length - 1, mentionState.selected + 1);
+      renderMention();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      mentionState.selected = Math.max(0, mentionState.selected - 1);
+      renderMention();
+    } else if (e.key === 'Enter' || e.key === 'Tab') {
+      if (mentionState.items.length) {
+        e.preventDefault();
+        e.stopPropagation();
+        selectMention(mentionState.selected);
+      }
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      hideMention();
+    }
+  });
+
+  input.addEventListener('input', updateMention);
+  input.addEventListener('click', updateMention);
+  input.addEventListener('keyup', function (e) {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' ||
+        e.key === 'Home' || e.key === 'End') {
+      updateMention();
+    }
+  });
+  input.addEventListener('blur', function () {
+    // Delay so mousedown→click on a row fires first.
+    setTimeout(hideMention, 120);
+  });
+  window.addEventListener('resize', function () {
+    if (mentionState.active) positionMention();
+  });
+  window.addEventListener('scroll', function () {
+    if (mentionState.active) positionMention();
+  }, true);
+
+  // Refresh the menu in-place if the assets library changes while the menu
+  // is open (e.g. upload completes via the Assets drawer).
+  if (window.__bwAssets && typeof window.__bwAssets.subscribe === 'function') {
+    window.__bwAssets.subscribe(function () {
+      if (mentionState.active) filterMentionItems();
+    });
+  }
+
+  // Paste images — filters clipboard items to File, calls addFiles. Text
+  // paste falls through untouched because we only preventDefault when we
+  // actually handle a file.
+  input.addEventListener('paste', function (e) {
+    if (!e.clipboardData) return;
+    var items = e.clipboardData.items || [];
+    var files = [];
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].kind === 'file') {
+        var f = items[i].getAsFile();
+        if (f) files.push(f);
+      }
+    }
+    if (files.length) {
+      e.preventDefault();
+      addFiles(files);
+    }
+  });
+
+  // Drag/drop — scoped to the drawer so it doesn't hijack the canvas. A
+  // dragDepth counter prevents flicker when moving over child elements
+  // (dragenter fires on each child; dragleave fires on each exit).
+  var dropOverlay = el('div',
+    'position:absolute;inset:0;background:rgba(0,47,167,0.10);' +
+    'border:2px dashed var(--bw-accent);border-radius:var(--bw-r-md);' +
+    'display:none;align-items:center;justify-content:center;' +
+    'color:var(--bw-accent);font-weight:600;font-size:13px;letter-spacing:0.3px;' +
+    'z-index:10;pointer-events:none;margin:8px;'
+  );
+  dropOverlay.textContent = 'Drop to attach';
+  drawer.style.position = 'fixed';  // ensure overlay can use inset:0 relative to drawer
+  drawer.appendChild(dropOverlay);
+
+  var dragDepth = 0;
+  function showDrop() { dropOverlay.style.display = 'flex'; }
+  function hideDrop() { dropOverlay.style.display = 'none'; }
+  function hasFiles(e) {
+    var dt = e.dataTransfer;
+    if (!dt) return false;
+    if (dt.types) {
+      for (var i = 0; i < dt.types.length; i++) {
+        if (dt.types[i] === 'Files') return true;
+      }
+    }
+    return false;
+  }
+  drawer.addEventListener('dragenter', function (e) {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth++;
+    showDrop();
+  });
+  drawer.addEventListener('dragover', function (e) {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+  });
+  drawer.addEventListener('dragleave', function (e) {
+    if (!hasFiles(e)) return;
+    dragDepth--;
+    if (dragDepth <= 0) { dragDepth = 0; hideDrop(); }
+  });
+  drawer.addEventListener('drop', function (e) {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth = 0;
+    hideDrop();
+    var files = e.dataTransfer ? e.dataTransfer.files : null;
+    if (files && files.length) addFiles(files);
+  });
 
   function toggle() {
     state.open = !state.open;
@@ -623,7 +1125,7 @@ export const CHAT_UI_SCRIPT = String.raw`
     if (e.key === 'Escape') { e.preventDefault(); toggle(); }
   });
 
-  function addUserBubble(text, att) {
+  function addUserBubble(text, att, files) {
     var row = el('div', 'display:flex;justify-content:flex-end;flex-direction:column;align-items:flex-end;gap:4px;');
     if (att) {
       var preview = el('div',
@@ -635,6 +1137,38 @@ export const CHAT_UI_SCRIPT = String.raw`
         (att.text ? ' "' + att.text.slice(0, 40) + (att.text.length > 40 ? '…' : '') + '"' : '') +
         ' · ' + att.board;
       row.appendChild(preview);
+    }
+    if (files && files.length) {
+      var filesRow = el('div',
+        'display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;max-width:90%;'
+      );
+      for (var i = 0; i < files.length; i++) {
+        var f = files[i];
+        var tile = el('div',
+          'display:flex;align-items:center;gap:6px;padding:3px 8px 3px 3px;' +
+          'background:var(--bw-accent-press);color:#fff;border-radius:10px;' +
+          'font-size:11px;font-family:var(--bw-font-mono);max-width:180px;'
+        );
+        if (f.mime && f.mime.indexOf('image/') === 0) {
+          var t = document.createElement('img');
+          t.src = f.url;
+          t.alt = f.name;
+          t.style.cssText = 'width:20px;height:20px;object-fit:cover;border-radius:4px;';
+          tile.appendChild(t);
+        } else {
+          var badge = el('span',
+            'width:20px;height:20px;border-radius:4px;background:rgba(255,255,255,0.18);' +
+            'display:flex;align-items:center;justify-content:center;font-size:8px;',
+            ((f.mime || '').split('/')[1] || 'file').slice(0, 4).toUpperCase()
+          );
+          tile.appendChild(badge);
+        }
+        var nm = el('span', 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;');
+        nm.textContent = f.name;
+        tile.appendChild(nm);
+        filesRow.appendChild(tile);
+      }
+      row.appendChild(filesRow);
     }
     var b = el('div',
       'max-width:84%;background:var(--bw-accent);color:#fff;padding:10px 14px;border-radius:var(--bw-r-lg);' +
@@ -840,7 +1374,7 @@ export const CHAT_UI_SCRIPT = String.raw`
           state.activeJobId = payload.jobId;
         }
       } else if (event === 'user_message') {
-        addUserBubble(payload.text, payload.attachment);
+        addUserBubble(payload.text, payload.attachment, payload.files);
       } else if (event === 'session') {
         state.sessionId = payload.sessionId;
         showThinking();
@@ -904,6 +1438,25 @@ export const CHAT_UI_SCRIPT = String.raw`
           list.appendChild(meta);
         }
         clearActiveJobMarker();
+      } else if (event === 'aborted') {
+        hideThinking();
+        asst = null;
+        // Close any in-progress review bubble so it doesn't look stuck
+        // pulsing forever.
+        if (reviewBubble) {
+          finalizeReviewBubble(reviewBubble, false);
+          reviewBubble = null;
+        }
+        var stopNotice = el('div',
+          'align-self:flex-start;font-size:10.5px;font-weight:600;letter-spacing:1.2px;' +
+          'text-transform:uppercase;color:var(--bw-fg-subtle);padding:5px 12px;' +
+          'background:var(--bw-bg-2);border:1px solid var(--bw-line-subtle);' +
+          'border-radius:var(--bw-r-full);font-family:var(--bw-font-mono);',
+          'Stopped'
+        );
+        list.appendChild(stopNotice);
+        scrollDown();
+        clearActiveJobMarker();
       } else if (event === 'error') {
         hideThinking();
         var er = el('div',
@@ -938,27 +1491,167 @@ export const CHAT_UI_SCRIPT = String.raw`
     clearActiveJobMarker();
   }
 
-  function finishSendButton() {
-    state.sending = false;
+  // Render the user's /export line locally, fire the export, surface paths.
+  // Does not touch the Claude chat SSE stream — this is a pure side-channel.
+  function handleSlashExport(raw) {
+    var rest = raw.slice('/export'.length).trim();
+    var ALL = ['zip', 'agent', 'html', 'react', 'figma', 'vite', 'next', 'png', 'jpeg', 'pdf'];
+    // Pull out --responsive=scale|breakpoints or -r scale|breakpoints before format parsing.
+    var responsive = undefined;
+    rest = rest.replace(/(?:^|\s)--responsive=(off|scale|breakpoints)(?=\s|$)/, function (_m, v) { responsive = v; return ''; });
+    rest = rest.replace(/(?:^|\s)-r\s+(off|scale|breakpoints)(?=\s|$)/, function (_m, v) { responsive = v; return ''; });
+    rest = rest.trim();
+    var formats;
+    if (!rest || rest === 'all') {
+      formats = rest === 'all' ? ALL.slice() : ['zip', 'agent'];
+    } else {
+      var tokens = rest.split(/[,\s]+/).map(function (t) { return t.trim(); }).filter(Boolean);
+      formats = tokens.filter(function (t) { return ALL.indexOf(t) >= 0; });
+    }
+    if (formats.length === 0) {
+      appendExportBubble('Unknown formats. Valid: ' + ALL.join(', ') + ', or "all".', true);
+      return;
+    }
+    var userLine = '/export ' + formats.join(',') + (responsive ? ' --responsive=' + responsive : '');
+    appendExportBubble(userLine, false, 'user');
+    var loader = appendExportBubble('Exporting ' + formats.join(', ') + (responsive ? ' (responsive=' + responsive + ')' : '') + '...', false);
+    fetch('/api/export', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ formats: formats, responsive: (responsive === 'scale' || responsive === 'breakpoints') ? responsive : undefined }),
+    }).then(function (r) { return r.json().catch(function () { return null; }); })
+      .then(function (data) {
+        if (!data || !data.ok) {
+          loader.textContent = 'Export failed: ' + ((data && data.error) || 'unknown error');
+          loader.style.background = 'var(--bw-danger-soft)';
+          loader.style.color = 'var(--bw-danger-fg)';
+          return;
+        }
+        var lines = [];
+        lines.push('\u2713 Export complete:');
+        for (var i = 0; i < data.results.length; i++) {
+          var r = data.results[i];
+          lines.push('  ' + r.board + ' → ' + r.outDir);
+          for (var j = 0; j < r.artifacts.length; j++) {
+            var a = r.artifacts[j];
+            lines.push('    • ' + a.format + ': ' + a.path + (a.summary ? ' — ' + a.summary : ''));
+          }
+        }
+        loader.textContent = lines.join('\n');
+      })
+      .catch(function (e) {
+        loader.textContent = 'Export failed: ' + (e && e.message || String(e));
+        loader.style.background = 'var(--bw-danger-soft)';
+        loader.style.color = 'var(--bw-danger-fg)';
+      });
+  }
+
+  function appendExportBubble(text, isError, who) {
+    var isUser = who === 'user';
+    var style = isUser
+      ? 'align-self:flex-end;max-width:94%;background:var(--bw-accent);color:white;padding:10px 14px;border-radius:var(--bw-r-md);font-size:13px;white-space:pre-wrap;font-family:var(--bw-font-mono);'
+      : (isError
+        ? 'align-self:flex-start;max-width:94%;background:var(--bw-danger-soft);border:1px solid rgba(176,27,62,0.28);color:var(--bw-danger-fg);padding:10px 14px;border-radius:var(--bw-r-md);font-size:13px;white-space:pre-wrap;'
+        : 'align-self:flex-start;max-width:94%;background:var(--bw-bg-2);color:var(--bw-fg);padding:10px 14px;border-radius:var(--bw-r-md);font-size:12px;white-space:pre-wrap;font-family:var(--bw-font-mono);');
+    var row = el('div', style, text);
+    list.appendChild(row);
+    scrollDown();
+    return row;
+  }
+
+  function setSendBtnStop() {
+    sendBtn.textContent = 'Stop';
+    sendBtn.style.background = 'var(--bw-danger)';
     sendBtn.style.opacity = '1';
     sendBtn.style.pointerEvents = 'auto';
+    sendBtn.title = 'Stop Claude (Esc while focused)';
+  }
+  function setSendBtnSend() {
     sendBtn.textContent = 'Send';
+    sendBtn.style.background = 'var(--bw-accent)';
+    sendBtn.style.opacity = '1';
+    sendBtn.style.pointerEvents = 'auto';
+    sendBtn.title = '';
+  }
+
+  function abortActiveJob() {
+    if (!state.activeJobId) return;
+    sendBtn.textContent = 'Stopping…';
+    sendBtn.style.pointerEvents = 'none';
+    sendBtn.style.opacity = '0.7';
+    fetch('/api/chat/abort', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jobId: state.activeJobId }),
+    }).catch(function (err) {
+      console.warn('[boardwright] abort failed:', err);
+      // Re-enable the stop button so the user can try again. The stream is
+      // still live; the 'aborted' / 'end' event will reset things on success.
+      if (state.sending && state.activeJobId) setSendBtnStop();
+    });
+  }
+
+  function finishSendButton() {
+    state.sending = false;
+    setSendBtnSend();
+    if (state.open) input.focus();
+  }
+
+  // Resets the drawer to a blank-slate state: clears the resume session so the
+  // next turn starts a fresh Claude Code conversation, drops the transcript
+  // buffer so F5 won't replay old bubbles, wipes the DOM, and best-effort
+  // aborts any in-flight job. Stray 'aborted' frames from that job may paint a
+  // notice into the fresh list for a split second — acceptable tradeoff vs.
+  // the complexity of a generation-counter guard in consumeChatStream.
+  function newChat() {
+    if (state.activeJobId) {
+      try {
+        fetch('/api/chat/abort', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ jobId: state.activeJobId }),
+        });
+      } catch (_) { /* ignore */ }
+    }
+    state.sessionId = null;
+    state.activeJobId = null;
+    state.lastSeq = 0;
+    state.recentJobs = [];
+    state.sending = false;
+    state.attachment = null;
+    state.fileAttachments = [];
+    clearPinnedOverlay();
+    renderAttachment();
+    setSendBtnSend();
+    while (list.firstChild) list.removeChild(list.firstChild);
+    renderWelcome();
+    saveStateSoon();
     if (state.open) input.focus();
   }
 
   function submit() {
     if (state.sending) return;
+    if (state.uploading) return;
     var text = input.value.trim();
     if (!text) { input.focus(); return; }
+
+    // Slash-command interception — /export runs locally against /api/export
+    // and renders result bubbles inline, without touching the Claude stream.
+    if (text.indexOf('/export') === 0) {
+      input.value = '';
+      handleSlashExport(text);
+      return;
+    }
+
     input.value = '';
 
     state.sending = true;
-    sendBtn.style.opacity = '0.5';
-    sendBtn.style.pointerEvents = 'none';
-    sendBtn.textContent = '…';
+    setSendBtnStop();
 
     var sentAttachment = state.attachment;
+    var sentFiles = state.fileAttachments.slice();
     state.attachment = null;
+    state.fileAttachments = [];
     clearPinnedOverlay();
     renderAttachment();
 
@@ -973,6 +1666,7 @@ export const CHAT_UI_SCRIPT = String.raw`
         userMessage: text,
         sessionId: state.sessionId,
         attachment: sentAttachment,
+        files: sentFiles,
       }),
     }).then(consumeChatStream)
       .catch(showStreamError)
@@ -1005,9 +1699,10 @@ export const CHAT_UI_SCRIPT = String.raw`
   function restoreRecentJobs() {
     if (!state.recentJobs.length) return Promise.resolve();
     state.sending = true;
-    sendBtn.style.opacity = '0.5';
-    sendBtn.style.pointerEvents = 'none';
-    sendBtn.textContent = '…';
+    // Expose Stop during replay too. For completed jobs the server returns
+    // {alreadyFinished:true} on abort — harmless. For the in-flight job
+    // (almost always the last one in recentJobs), Stop actually cancels.
+    setSendBtnStop();
     var ids = state.recentJobs.slice();
     return ids.reduce(function (p, id) {
       return p.then(function () { return attachJob(id, 0); });

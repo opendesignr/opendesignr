@@ -16,6 +16,7 @@ import {
   hasTokensSource,
   TOKENS_SOURCE_REL,
 } from "../tokens/sync.js";
+import { runExport, type ExportFormat } from "../export/pipeline.js";
 
 interface StartOptions {
   cwd: string;
@@ -132,6 +133,68 @@ export async function startMcpServer(opts: StartOptions): Promise<void> {
           required: ["board"],
         },
       },
+      {
+        name: "list_export_formats",
+        description:
+          "List the export formats boardwright can produce, with a one-line description of each. Use this to discover export options before calling export_board.",
+        inputSchema: { type: "object", properties: {} },
+      },
+      {
+        name: "export_board",
+        description:
+          "Export a board to one or more target formats. Returns the absolute path to each produced artifact (never raw content — files can be large). Formats: 'zip' = resumable project snapshot; 'agent' = ZIP + EXPORT.md + ir.json + render.png + auto-loading consumer skill for a third-party AI agent; 'html' = static HTML + CSS; 'react' = clean React (.tsx) + components + tokens; 'figma' = boardwright.figma.json payload + companion plugin template (or SVG if figmaMode='svg-fallback'); 'vite' = runnable Vite + React starter project; 'next' = runnable Next.js 15 App Router starter project; 'png'/'jpeg' = raster image at the board's authored pixel size; 'pdf' = single-page PDF (vector text preserved). Set allBoards: true to export every board in the project in one call.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            board: {
+              type: "string",
+              description:
+                "Board name as declared in boardwright.config.js (e.g. 'hello'). Omit when using allBoards.",
+            },
+            allBoards: {
+              type: "boolean",
+              description:
+                "When true, export every board in the project. Mutually exclusive with `board`.",
+            },
+            formats: {
+              type: "array",
+              items: {
+                type: "string",
+                enum: ["zip", "agent", "html", "react", "figma", "vite", "next", "png", "jpeg", "pdf"],
+              },
+              description:
+                "Formats to emit. Any combination. Default: ['zip','agent'] if omitted.",
+            },
+            target: {
+              type: "string",
+              description:
+                "Optional free-text hint propagated into the agent bundle's EXPORT.md (e.g. 'port to SwiftUI' or 'recreate in Next.js Tailwind').",
+            },
+            scale: {
+              type: "number",
+              description: "Render scale for embedded previews. 1 or 2. Default 1.",
+              default: 1,
+            },
+            reactStyle: {
+              type: "string",
+              enum: ["css-modules", "tailwind", "styled", "inline"],
+              description: "React emitter style. Default 'inline'.",
+            },
+            figmaMode: {
+              type: "string",
+              enum: ["plugin-json", "svg-fallback"],
+              description: "Figma emitter mode. Default 'plugin-json'.",
+            },
+            responsive: {
+              type: "string",
+              enum: ["off", "scale", "breakpoints"],
+              description:
+                "Responsive wrapper. 'off' (default) preserves the board's authored pixel size. 'scale' wraps HTML/Vite/Next output in a transform: scale wrapper so the whole design shrinks proportionally on narrower viewports. 'breakpoints' captures the board at each entry in BoardConfig.breakpoints[] (manage via `boardwright breakpoint add`) and emits @media queries — real responsive behavior, but only as strong as the board's useBreakpoint() authoring. scale/breakpoints are ignored by zip/agent/figma.",
+            },
+          },
+          required: ["board"],
+        },
+      },
     ],
   }));
 
@@ -159,6 +222,13 @@ export async function startMcpServer(opts: StartOptions): Promise<void> {
             (args ?? {}) as RenderArgs,
             ensureDevServer,
             ensureCapturer,
+          );
+        if (name === "list_export_formats") return toolListExportFormats();
+        if (name === "export_board")
+          return await toolExportBoard(
+            opts.cwd,
+            (args ?? {}) as ExportArgs,
+            ensureDevServer,
           );
         return {
           content: [{ type: "text", text: `Unknown tool: ${name}` }],
@@ -236,6 +306,91 @@ async function toolGetTokens(cwd: string): Promise<CallToolResult> {
 interface RenderArgs {
   board?: string;
   scale?: number;
+}
+
+interface ExportArgs {
+  board?: string;
+  allBoards?: boolean;
+  formats?: string[];
+  target?: string;
+  scale?: number;
+  reactStyle?: string;
+  figmaMode?: string;
+  responsive?: string;
+}
+
+function toolListExportFormats(): CallToolResult {
+  const formats = [
+    { name: "zip", summary: "Resumable project snapshot (boards/components/tokens/config/assets)." },
+    { name: "agent", summary: "ZIP + EXPORT.md + ir.json + render.png + auto-loading consumer skill for a third-party AI agent." },
+    { name: "html", summary: "Static HTML + deduplicated CSS classes. Framework-free." },
+    { name: "react", summary: "Clean .tsx React package (board + components + tokens) with window.* plumbing unwrapped." },
+    { name: "figma", summary: "boardwright.figma.json payload + companion plugin (or SVG with figmaMode='svg-fallback')." },
+    { name: "vite", summary: "Runnable Vite + React starter project (pnpm install && pnpm dev)." },
+    { name: "next", summary: "Runnable Next.js 15 App Router starter project (pnpm install && pnpm dev)." },
+    { name: "png", summary: "Raster PNG at the board's authored pixel size (@2x if scale=2)." },
+    { name: "jpeg", summary: "Raster JPEG (quality 92) at the board's authored pixel size." },
+    { name: "pdf", summary: "Single-page PDF via Chromium print-to-PDF (vector text preserved)." },
+  ];
+  return { content: [{ type: "text", text: JSON.stringify(formats, null, 2) }] };
+}
+
+async function toolExportBoard(
+  cwd: string,
+  args: ExportArgs,
+  ensureDevServer: (cwd: string) => Promise<DevServer>,
+): Promise<CallToolResult> {
+  if (!args.allBoards && (!args.board || typeof args.board !== "string")) {
+    throw new Error("either `board` or `allBoards: true` is required");
+  }
+  const formats = (args.formats && args.formats.length > 0
+    ? args.formats
+    : ["zip", "agent"]) as ExportFormat[];
+  const validFormats: ExportFormat[] = [
+    "zip",
+    "agent",
+    "html",
+    "react",
+    "figma",
+    "vite",
+    "next",
+    "png",
+    "jpeg",
+    "pdf",
+  ];
+  for (const f of formats) {
+    if (!validFormats.includes(f)) {
+      throw new Error(`unknown format "${f}". Valid: ${validFormats.join(", ")}.`);
+    }
+  }
+
+  const server = await ensureDevServer(cwd);
+
+  const results = await runExport({
+    cwd,
+    board: args.allBoards ? undefined : args.board,
+    allBoards: args.allBoards,
+    formats,
+    scale: args.scale ?? 1,
+    port: 0,
+    target: args.target,
+    reactStyle: (args.reactStyle as "css-modules" | "tailwind" | "styled" | "inline" | undefined) ?? undefined,
+    figmaMode: (args.figmaMode as "plugin-json" | "svg-fallback" | undefined) ?? undefined,
+    responsive: (args.responsive as "off" | "scale" | "breakpoints" | undefined) ?? undefined,
+    reuseServerUrl: server.url,
+  });
+
+  const lines: string[] = [];
+  for (const r of results) {
+    lines.push(`Board: ${r.board}`);
+    lines.push(`  outDir: ${r.outDir}`);
+    for (const a of r.artifacts) {
+      const sz = a.bytes ? ` (${a.bytes} bytes)` : "";
+      const sum = a.summary ? ` — ${a.summary}` : "";
+      lines.push(`  ${a.format}: ${a.path}${sz}${sum}`);
+    }
+  }
+  return { content: [{ type: "text", text: lines.join("\n") }] };
 }
 
 async function toolRenderBoard(

@@ -155,6 +155,7 @@ export async function scrapeInPage(cfg: ScrapeClientConfig): Promise<ScrapedTree
       probe = document.createElementNS("http://www.w3.org/2000/svg", tag);
     } else {
       probe = document.createElement(tag);
+      if (tag === "a") probe.setAttribute("href", "#");
     }
     root.appendChild(probe);
     const cs = getComputedStyle(probe);
@@ -179,9 +180,14 @@ export async function scrapeInPage(cfg: ScrapeClientConfig): Promise<ScrapedTree
     const elColor = cs.getPropertyValue("color");
     const tagLower = el.tagName.toLowerCase();
     const elPosition = cs.getPropertyValue("position");
+    const elDisplay = cs.getPropertyValue("display");
     const isIntrinsicSized = INTRINSIC_SIZED_TAGS.has(tagLower);
     const isAbsolute = elPosition === "absolute" || elPosition === "fixed";
-    const keepDimensions = isIntrinsicSized || isAbsolute;
+    const isFlexOrGrid =
+      elDisplay === "flex" || elDisplay === "grid" ||
+      elDisplay === "inline-flex" || elDisplay === "inline-grid";
+    const keepDimensions = isIntrinsicSized || isAbsolute || isFlexOrGrid;
+    const isAnchor = tagLower === "a";
 
     const getBorderAxisWidth = (prop: string): string | null => {
       if (prop === "border-top-color" || prop === "border-top-style" || prop === "border-block-start-color" || prop === "border-block-start-style") return cs.getPropertyValue("border-top-width");
@@ -218,6 +224,10 @@ export async function scrapeInPage(cfg: ScrapeClientConfig): Promise<ScrapedTree
       }
       if (ALWAYS_KEEP.has(prop)) {
         out[prop] = v;
+        continue;
+      }
+      if (isAnchor && (prop === "color" || prop.startsWith("text-decoration"))) {
+        if (base[prop] !== v) out[prop] = v;
         continue;
       }
       if (KEEP_INHERITED.has(prop)) {
@@ -324,10 +334,13 @@ export async function scrapeInPage(cfg: ScrapeClientConfig): Promise<ScrapedTree
     return false;
   }
 
-  function textFromChild(ch: ChildNode): string | null {
+  function textFromChild(ch: ChildNode, preserveWs: boolean): string | null {
     if (ch.nodeType !== 3) return null;
     const v = ch.textContent ?? "";
-    if (v.trim().length === 0) return null;
+    if (v.length === 0) return null;
+    if (v.trim().length === 0) {
+      return preserveWs ? v : " ";
+    }
     return v;
   }
 
@@ -386,12 +399,16 @@ export async function scrapeInPage(cfg: ScrapeClientConfig): Promise<ScrapedTree
       }
     }
 
+    const whiteSpace = cs.getPropertyValue("white-space");
+    const preserveWs =
+      whiteSpace === "pre" || whiteSpace === "pre-wrap" || whiteSpace === "break-spaces";
+
     for (const child of Array.from(el.childNodes)) {
       if (child.nodeType === 1) {
         const k = walk(child as Element, resolved, depth + 1);
         if (k) children.push(k);
       } else if (child.nodeType === 3) {
-        const t = textFromChild(child);
+        const t = textFromChild(child, preserveWs);
         if (t !== null) {
           children.push({ type: "text", text: t });
           nodeCount++;

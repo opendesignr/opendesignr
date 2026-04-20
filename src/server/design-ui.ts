@@ -18,6 +18,7 @@ export const DESIGN_UI_SCRIPT = String.raw`
     editing: null,           // { name, original, content, dirty }
     installed: [],
     catalog: [],
+    active: null,            // name of DS injected into every chat turn, or null
     loaded: false,
     loading: false,
     search: '',
@@ -218,10 +219,20 @@ export const DESIGN_UI_SCRIPT = String.raw`
     }
     for (var i = 0; i < state.installed.length; i++) {
       (function (entry) {
-        var r = row();
+        var isActive = state.active === entry.name;
+        var r = row(isActive ? 'border-color:var(--bw-accent);background:var(--bw-accent-soft);' : '');
         r.style.cursor = 'pointer';
-        r.onmouseenter = function () { r.style.background = 'var(--bw-bg-3)'; r.style.borderColor = 'var(--bw-line)'; };
-        r.onmouseleave = function () { r.style.background = 'var(--bw-bg-2)'; r.style.borderColor = 'var(--bw-line-subtle)'; };
+        r.onmouseenter = function () {
+          if (isActive) return;
+          r.style.background = 'var(--bw-bg-3)'; r.style.borderColor = 'var(--bw-line)';
+        };
+        r.onmouseleave = function () {
+          if (isActive) {
+            r.style.background = 'var(--bw-accent-soft)'; r.style.borderColor = 'var(--bw-accent)';
+          } else {
+            r.style.background = 'var(--bw-bg-2)'; r.style.borderColor = 'var(--bw-line-subtle)';
+          }
+        };
         r.onclick = function () { openEditor(entry.name); };
         var left = h('div', 'flex:1;min-width:0;');
         var name = h('div',
@@ -238,6 +249,15 @@ export const DESIGN_UI_SCRIPT = String.raw`
         tag.textContent = entry.curated ? 'curated' : 'custom';
         var slugSpan = h('span', 'font-family:var(--bw-font-mono);font-size:12.5px;'); slugSpan.textContent = entry.name;
         name.appendChild(slugSpan); name.appendChild(tag);
+        if (isActive) {
+          var activeTag = h('span',
+            'font-size:9.5px;padding:2px 7px;border-radius:var(--bw-r-full);letter-spacing:1px;font-weight:600;' +
+            'text-transform:uppercase;font-family:var(--bw-font-sans);' +
+            'background:var(--bw-accent);color:#fff;border:1px solid transparent;'
+          );
+          activeTag.textContent = 'active';
+          name.appendChild(activeTag);
+        }
         var head = h('div',
           'font-size:12px;color:var(--bw-fg-muted);margin-top:4px;line-height:1.4;' +
           'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'
@@ -245,6 +265,11 @@ export const DESIGN_UI_SCRIPT = String.raw`
         head.textContent = entry.headline;
         left.appendChild(name); left.appendChild(head);
         r.appendChild(left);
+        if (isActive) {
+          r.appendChild(pillBtn('Unset', function () { setActive(null); }));
+        } else {
+          r.appendChild(pillBtn('Use', function () { setActive(entry.name); }, 'primary'));
+        }
         r.appendChild(pillBtn('Edit', function () { openEditor(entry.name); }));
         r.appendChild(pillBtn('Delete', function () { confirmDelete(entry.name); }, 'danger'));
         body.appendChild(r);
@@ -434,6 +459,7 @@ export const DESIGN_UI_SCRIPT = String.raw`
     return api('GET', '/index').then(function (data) {
       state.installed = data.installed || [];
       state.catalog = data.catalog || [];
+      state.active = (typeof data.active === 'string' && data.active) ? data.active : null;
       state.loaded = true;
       state.loading = false;
       render();
@@ -441,6 +467,25 @@ export const DESIGN_UI_SCRIPT = String.raw`
       state.loading = false;
       setStatus('Load failed: ' + err.message);
     });
+  }
+
+  function setActive(name) {
+    if (state.busy) return;
+    state.busy = true;
+    var label = name ? name : '(none)';
+    setStatus('Setting active → ' + label + '…', 'info');
+    api('PUT', '/active', { name: name })
+      .then(function (data) {
+        state.active = (data && typeof data.active === 'string') ? data.active : null;
+        state.busy = false;
+        setStatus(name ? ('Active: ' + name) : 'Cleared active DS.', 'ok');
+        render();
+        setTimeout(function () { setStatus(''); }, 1500);
+      })
+      .catch(function (err) {
+        state.busy = false;
+        setStatus('Set active failed: ' + err.message);
+      });
   }
 
   function openEditor(name) {

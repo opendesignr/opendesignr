@@ -1,9 +1,17 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
-import { query } from "@anthropic-ai/claude-agent-sdk";
+import { readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { resolve, sep } from "node:path";
+import type {
+  NormalizedEvent,
+  Provider,
+  ProviderRun,
+} from "./providers/index.js";
 
 export interface ChatContext {
   cwd: string;
+  provider: Provider;
 }
 
 interface SelectedElement {
@@ -16,6 +24,82 @@ interface SelectedElement {
   rect?: { x: number; y: number; w: number; h: number };
   styles?: Record<string, string>;
   html?: string;
+}
+
+interface AttachedFile {
+  name: string;
+  path: string;
+  url: string;
+  mime: string;
+  size: number;
+}
+
+function sanitizeAttachedFiles(
+  raw: unknown,
+  cwd: string,
+): AttachedFile[] {
+  if (!Array.isArray(raw)) return [];
+  const assetsRoot = resolve(cwd, "boards/assets");
+  const out: AttachedFile[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    const e = entry as Record<string, unknown>;
+    const path = typeof e.path === "string" ? e.path : "";
+    if (!path) continue;
+    const absolute = resolve(path);
+    if (absolute !== assetsRoot && !absolute.startsWith(assetsRoot + sep)) continue;
+    out.push({
+      name: typeof e.name === "string" ? e.name : "file",
+      path: absolute,
+      url: typeof e.url === "string" ? e.url : "",
+      mime: typeof e.mime === "string" ? e.mime : "application/octet-stream",
+      size: typeof e.size === "number" ? e.size : 0,
+    });
+  }
+  return out;
+}
+
+const DS_NAME_RE = /^[a-z0-9][a-z0-9.\-]*$/;
+
+async function readActiveDesignName(cwd: string): Promise<string | null> {
+  const pointer = resolve(cwd, "design-systems", ".active");
+  if (!existsSync(pointer)) return null;
+  try {
+    const raw = (await readFile(pointer, "utf-8")).trim();
+    if (!raw || !DS_NAME_RE.test(raw)) return null;
+    if (!existsSync(resolve(cwd, "design-systems", raw, "DESIGN.md"))) return null;
+    return raw;
+  } catch {
+    return null;
+  }
+}
+
+function formatActiveDesignPrompt(name: string): string {
+  return (
+    `[Active design system: design-systems/${name}/DESIGN.md]\n` +
+    `This is the ONLY authoritative style guide for this turn. The user may have ` +
+    `previously pointed you at a different DESIGN.md — ignore any recollection of it. ` +
+    `Read design-systems/${name}/DESIGN.md now (with the Read tool) before styling ` +
+    `anything, and honor its palette, typography, spacing, and component patterns. ` +
+    `Reconcile its palette with tokens/tokens.json rather than hardcoding hexes.\n\n`
+  );
+}
+
+function formatFilesPrompt(files: AttachedFile[]): string {
+  if (!files.length) return "";
+  const lines: string[] = [];
+  lines.push(`[The user attached ${files.length} file${files.length === 1 ? "" : "s"}]`);
+  for (const f of files) {
+    const kb = Math.max(1, Math.round(f.size / 1024));
+    lines.push(`- ${f.name} (${f.mime}, ${kb} KB)`);
+    lines.push(`  path: ${f.path}`);
+  }
+  lines.push("");
+  lines.push(
+    "Use the Read tool on each path to inspect the file. For images, describe what's depicted and incorporate visual details into your response.",
+  );
+  lines.push("");
+  return lines.join("\n");
 }
 
 function formatAttachedPrompt(userMessage: string, a: SelectedElement): string {
@@ -51,7 +135,7 @@ function formatAttachedPrompt(userMessage: string, a: SelectedElement): string {
   return lines.join("\n");
 }
 
-const MAIN_SYSTEM_APPEND =
+export const MAIN_SYSTEM_APPEND =
   "You are embedded in a Boardwright canvas — a zero-build React/JSX design tool. " +
   "Be terse. Lead with the change, not the explanation.\n\n" +
   "Consult the agent skills that ship with this canvas — they are the authoritative " +
@@ -94,18 +178,7 @@ const REVIEW_SYSTEM_APPEND =
 
 const FIX_SYSTEM_APPEND = MAIN_SYSTEM_APPEND;
 
-function isReviewableEdit(filePath: string): boolean {
-  if (!filePath) return false;
-  const p = filePath.toLowerCase();
-  return (
-    p.endsWith(".jsx") ||
-    p.endsWith(".js") ||
-    p.endsWith(".tsx") ||
-    p.endsWith(".ts") ||
-    p.endsWith(".json") ||
-    p.endsWith(".svg")
-  );
-}
+// (Edit-detection and SDK-cleanup guard moved into provider implementations.)
 
 // ---------------------------------------------------------------------------
 // Job registry
@@ -135,6 +208,12 @@ interface Job {
   finished: boolean;
   finishedPromise: Promise<void>;
   resolveFinished: () => void;
+  // Handle to whichever SDK query() iterable is currently iterating inside
+  // runTurn. Set at the top of each runTurn, cleared in its finally. The
+  // abort endpoint calls .interrupt() on this so the SDK stops awaiting its
+  // in-flight HTTP response immediately instead of waiting for the next
+  // event to tick the isAborted() check.
+  currentQuery: { interrupt: () => Promise<void> | void } | null;
 }
 
 const jobs = new Map<string, Job>();
@@ -168,6 +247,7 @@ function createJob(): Job {
     finished: false,
     finishedPromise,
     resolveFinished,
+    currentQuery: null,
   };
 }
 
@@ -234,18 +314,30 @@ interface TurnOutput {
   subtype: string | null;
   turns: number;
   durationMs: number;
-  costUsd: number;
+  // null = priced via subscription (Codex). Cost summing falls back to null
+  // for the whole job if any turn was on a subscription.
+  costUsd: number | null;
   aborted: boolean;
   errored: string | null;
 }
 
+function sumCost(...parts: (number | null)[]): number | null {
+  let total = 0;
+  for (const p of parts) {
+    if (p === null) return null;
+    total += p;
+  }
+  return total;
+}
+
 interface RunTurnOpts {
+  provider: Provider;
   prompt: string;
   resumeId?: string;
   systemAppend: string;
   cwd: string;
   reqId: string;
-  label: string;
+  label: "main" | "review" | "fix";
   events: {
     session?: string;
     text: string;
@@ -254,6 +346,8 @@ interface RunTurnOpts {
   };
   send: (event: string, data: unknown) => void;
   isAborted: () => boolean;
+  onRunStart?: (run: ProviderRun) => void;
+  onRunEnd?: () => void;
 }
 
 async function runTurn(opts: RunTurnOpts): Promise<TurnOutput> {
@@ -268,158 +362,100 @@ async function runTurn(opts: RunTurnOpts): Promise<TurnOutput> {
     aborted: false,
     errored: null,
   };
-  const pendingTools = new Map<string, string>();
-  const startedAt = Date.now();
 
-  const q = query({
+  const run = opts.provider.runTurn({
     prompt: opts.prompt,
-    options: {
-      cwd: opts.cwd,
-      tools: { type: "preset", preset: "claude_code" },
-      systemPrompt: {
-        type: "preset",
-        preset: "claude_code",
-        append: opts.systemAppend,
-      },
-      // Load the canvas project's .claude/ directory so SKILL.md files under
-      // .claude/skills/* become available to the agent. The bundled
-      // boardwright-system and boardwright-tokens skills are scaffolded by
-      // `boardwright init`; users can install more with `boardwright skills install`.
-      settingSources: ["project"],
-      permissionMode: "bypassPermissions",
-      maxTurns: 30,
-      resume: opts.resumeId,
-    },
+    cwd: opts.cwd,
+    systemAppend: opts.systemAppend,
+    resumeId: opts.resumeId,
+    readOnly: opts.label === "review",
+    reqId: opts.reqId,
+    label: opts.label,
   });
+  opts.onRunStart?.(run);
 
-  let firstEventAt: number | null = null;
   try {
-    for await (const msg of q) {
-      if (firstEventAt === null) {
-        firstEventAt = Date.now();
-        console.log(
-          `[chat ${opts.reqId}] ${opts.label} first SDK event after ${firstEventAt - startedAt}ms type=${msg.type}`,
-        );
-      }
-      if (opts.isAborted()) {
-        out.aborted = true;
+    for await (const ev of run.events) {
+      if (opts.isAborted() && ev.kind !== "result") {
         try {
-          q.interrupt();
+          await run.interrupt();
         } catch {
           /* ignore */
         }
-        return out;
-      }
-
-      if (msg.type === "system" && msg.subtype === "init") {
-        out.sessionId = msg.session_id;
-        if (opts.events.session) {
-          opts.send(opts.events.session, { sessionId: msg.session_id });
-        }
+        // Keep iterating — provider should emit a final result event soon.
         continue;
       }
-
-      if (msg.type === "assistant") {
-        for (const block of msg.message.content) {
-          if (block.type === "text" && block.text) {
-            opts.send(opts.events.text, { text: block.text });
-          } else if (block.type === "tool_use") {
-            pendingTools.set(block.id, block.name);
-            if (
-              (block.name === "Edit" ||
-                block.name === "Write" ||
-                block.name === "MultiEdit") &&
-              block.input &&
-              typeof (block.input as { file_path?: unknown }).file_path === "string"
-            ) {
-              const fp = (block.input as { file_path: string }).file_path;
-              if (isReviewableEdit(fp)) out.editedFiles.add(fp);
-            }
-            if (opts.events.toolUse) {
-              opts.send(opts.events.toolUse, {
-                id: block.id,
-                name: block.name,
-                input: block.input,
-              });
-            }
-          }
-        }
-        continue;
-      }
-
-      if (msg.type === "user") {
-        if (!opts.events.toolResult) continue;
-        const content = msg.message.content;
-        if (!Array.isArray(content)) continue;
-        for (const block of content) {
-          if (
-            !block ||
-            typeof block !== "object" ||
-            !("type" in block) ||
-            block.type !== "tool_result"
-          )
-            continue;
-          const b = block as {
-            tool_use_id: string;
-            content?: unknown;
-            is_error?: boolean;
-          };
-          const name = pendingTools.get(b.tool_use_id);
-          const payload: Record<string, unknown> = {
-            id: b.tool_use_id,
-            name,
-          };
-          if (typeof b.content === "string") {
-            payload.text = b.content;
-          } else if (Array.isArray(b.content)) {
-            const texts: string[] = [];
-            for (const c of b.content) {
-              if (
-                c &&
-                typeof c === "object" &&
-                "type" in c &&
-                (c as { type: string }).type === "text"
-              ) {
-                texts.push((c as { text: string }).text);
-              } else if (
-                c &&
-                typeof c === "object" &&
-                "type" in c &&
-                (c as { type: string }).type === "image"
-              ) {
-                const src = (c as { source?: { data?: string; media_type?: string } })
-                  .source;
-                if (src?.data) {
-                  payload.image = src.data;
-                  payload.mime = src.media_type ?? "image/png";
-                }
-              }
-            }
-            if (texts.length) payload.text = texts.join("\n");
-          }
-          if (b.is_error) payload.error = payload.text ?? "tool error";
-          opts.send(opts.events.toolResult, payload);
-        }
-        continue;
-      }
-
-      if (msg.type === "result") {
-        out.subtype = msg.subtype;
-        out.turns = msg.num_turns;
-        out.durationMs = msg.duration_ms;
-        out.costUsd = msg.total_cost_usd ?? 0;
-        if (msg.subtype === "success" && "result" in msg) {
-          out.finalText = (msg as { result?: string }).result ?? "";
-        }
-        return out;
-      }
+      dispatch(ev, opts, out);
+      if (ev.kind === "result") return out;
     }
   } catch (err) {
-    out.errored = err instanceof Error ? err.message : String(err);
-    console.warn(`[chat ${opts.reqId}] ${opts.label} error:`, out.errored);
+    if (opts.isAborted()) {
+      out.aborted = true;
+    } else {
+      out.errored = err instanceof Error ? err.message : String(err);
+      console.warn(`[chat ${opts.reqId}] ${opts.label} error:`, out.errored);
+    }
+  } finally {
+    opts.onRunEnd?.();
+  }
+
+  if (!out.aborted && !out.errored && out.subtype === null && opts.isAborted()) {
+    out.aborted = true;
   }
 
   return out;
+}
+
+function dispatch(
+  ev: NormalizedEvent,
+  opts: RunTurnOpts,
+  out: TurnOutput,
+): void {
+  switch (ev.kind) {
+    case "session":
+      out.sessionId = ev.sessionId;
+      if (opts.events.session) {
+        opts.send(opts.events.session, { sessionId: ev.sessionId });
+      }
+      return;
+    case "text":
+      opts.send(opts.events.text, { text: ev.text });
+      return;
+    case "tool_use":
+      if (opts.events.toolUse) {
+        opts.send(opts.events.toolUse, {
+          id: ev.id,
+          name: ev.name,
+          input: ev.input,
+        });
+      }
+      return;
+    case "tool_result":
+      if (!opts.events.toolResult) return;
+      opts.send(opts.events.toolResult, {
+        id: ev.id,
+        name: ev.name,
+        text: ev.text,
+        image: ev.image,
+        mime: ev.mime,
+        error: ev.error,
+      });
+      return;
+    case "edited_file":
+      out.editedFiles.add(ev.path);
+      return;
+    case "result":
+      out.subtype = ev.subtype;
+      out.turns = ev.turns;
+      out.durationMs = ev.durationMs;
+      out.costUsd = ev.costUsd;
+      out.finalText = ev.finalText;
+      if (ev.subtype === "aborted") out.aborted = true;
+      if (ev.subtype === "error") {
+        out.errored = ev.errorMessage ?? out.errored ?? "provider error";
+      }
+      return;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -433,24 +469,41 @@ interface RunJobInput {
   userMessage: string;
   resumeId: string | undefined;
   attachment: SelectedElement | null;
+  files: AttachedFile[];
   cwd: string;
+  provider: Provider;
 }
 
 async function runJob(job: Job, input: RunJobInput): Promise<void> {
   const reqId = job.id.slice(0, 6);
-  const mainPrompt = input.attachment
+  const basePrompt = input.attachment
     ? formatAttachedPrompt(input.userMessage, input.attachment)
     : input.userMessage;
+  const filesBlock = formatFilesPrompt(input.files);
+  // Read the active DS pointer fresh on every turn — if the user switched DS
+  // in the modal, resume-session context must not override them with the old
+  // one. The directive is prepended to the user message so the model sees it
+  // after any cached system prompt.
+  const activeDs = await readActiveDesignName(input.cwd);
+  const dsBlock = activeDs ? formatActiveDesignPrompt(activeDs) : "";
+  const mainPrompt = dsBlock + (filesBlock ? filesBlock + "\n" + basePrompt : basePrompt);
   const startedAt = Date.now();
 
   const send = (event: string, data: unknown): void => {
     appendEvent(job, event, data);
   };
   const isAborted = (): boolean => job.aborted;
+  const onRunStart = (r: ProviderRun): void => {
+    job.currentQuery = r;
+  };
+  const onRunEnd = (): void => {
+    job.currentQuery = null;
+  };
 
   try {
     // ---------- MAIN TURN ----------
     const main = await runTurn({
+      provider: input.provider,
       prompt: mainPrompt,
       resumeId: input.resumeId,
       systemAppend: MAIN_SYSTEM_APPEND,
@@ -465,10 +518,15 @@ async function runJob(job: Job, input: RunJobInput): Promise<void> {
       },
       send,
       isAborted,
+      onRunStart,
+      onRunEnd,
     });
 
     if (main.sessionId) job.sessionId = main.sessionId;
-    if (main.aborted) return;
+    if (main.aborted) {
+      send("aborted", {});
+      return;
+    }
     if (main.errored) {
       send("error", { message: main.errored });
       return;
@@ -497,6 +555,7 @@ async function runJob(job: Job, input: RunJobInput): Promise<void> {
     send("review_start", { files: editedList });
 
     const review = await runTurn({
+      provider: input.provider,
       prompt: reviewPrompt,
       systemAppend: REVIEW_SYSTEM_APPEND,
       cwd: input.cwd,
@@ -508,9 +567,14 @@ async function runJob(job: Job, input: RunJobInput): Promise<void> {
       },
       send,
       isAborted,
+      onRunStart,
+      onRunEnd,
     });
 
-    if (review.aborted) return;
+    if (review.aborted) {
+      send("aborted", {});
+      return;
+    }
     if (review.errored) {
       send("review_end", { lgtm: true, summary: "(review errored, skipping fix)" });
       send("end", {
@@ -537,7 +601,7 @@ async function runJob(job: Job, input: RunJobInput): Promise<void> {
       send("end", {
         subtype: main.subtype,
         turns: main.turns,
-        cost_usd: main.costUsd + review.costUsd,
+        cost_usd: sumCost(main.costUsd, review.costUsd),
         duration_ms: Date.now() - startedAt,
         result: main.finalText,
       });
@@ -546,6 +610,7 @@ async function runJob(job: Job, input: RunJobInput): Promise<void> {
 
     // ---------- FIX TURN (capped at 1 iteration) ----------
     const fixPrompt =
+      dsBlock +
       `An independent reviewer inspected your last changes and flagged these issues:\n\n` +
       `${verdict}\n\n` +
       `Fix each one now. Re-render the affected board after editing so the pixels reflect the fix. Be terse.`;
@@ -553,6 +618,7 @@ async function runJob(job: Job, input: RunJobInput): Promise<void> {
     send("fix_start", {});
 
     const fix = await runTurn({
+      provider: input.provider,
       prompt: fixPrompt,
       resumeId: main.sessionId ?? input.resumeId,
       systemAppend: FIX_SYSTEM_APPEND,
@@ -566,9 +632,14 @@ async function runJob(job: Job, input: RunJobInput): Promise<void> {
       },
       send,
       isAborted,
+      onRunStart,
+      onRunEnd,
     });
 
-    if (fix.aborted) return;
+    if (fix.aborted) {
+      send("aborted", {});
+      return;
+    }
     if (fix.errored) {
       send("error", { message: fix.errored });
       return;
@@ -577,7 +648,7 @@ async function runJob(job: Job, input: RunJobInput): Promise<void> {
     send("end", {
       subtype: fix.subtype ?? main.subtype,
       turns: main.turns + review.turns + fix.turns,
-      cost_usd: main.costUsd + review.costUsd + fix.costUsd,
+      cost_usd: sumCost(main.costUsd, review.costUsd, fix.costUsd),
       duration_ms: Date.now() - startedAt,
       result: fix.finalText || main.finalText,
     });
@@ -630,6 +701,7 @@ export async function handleChatRequest(
     userMessage?: string;
     sessionId?: string;
     attachment?: SelectedElement | null;
+    files?: unknown;
   };
   try {
     parsed = JSON.parse(body);
@@ -653,6 +725,7 @@ export async function handleChatRequest(
     parsed.attachment && typeof parsed.attachment === "object"
       ? parsed.attachment
       : null;
+  const files = sanitizeAttachedFiles(parsed.files, ctx.cwd);
 
   const job = createJob();
   jobs.set(job.id, job);
@@ -665,11 +738,21 @@ export async function handleChatRequest(
   appendEvent(job, "user_message", {
     text: userMessage,
     attachment,
+    files,
   });
   attachRes(job, res, 0);
 
+  // Preflight: if the configured provider isn't authenticated, surface a
+  // single error event and end cleanly so the UI can show a clickable hint.
+  const pre = await ctx.provider.preflight();
+  if (!pre.ok) {
+    appendEvent(job, "error", { message: `${pre.reason} ${pre.howto}`.trim() });
+    finishJob(job);
+    return;
+  }
+
   console.log(
-    `[chat ${job.id.slice(0, 6)}] POST /api/chat user=${JSON.stringify(userMessage).slice(0, 80)} resume=${resumeId ?? "-"} attach=${attachment ? attachment.tag : "-"}`,
+    `[chat ${job.id.slice(0, 6)}] POST /api/chat user=${JSON.stringify(userMessage).slice(0, 80)} resume=${resumeId ?? "-"} attach=${attachment ? attachment.tag : "-"} files=${files.length}`,
   );
 
   req.on("close", () => {
@@ -679,7 +762,14 @@ export async function handleChatRequest(
   });
 
   // Kick off the work, detached from the request lifecycle.
-  runJob(job, { userMessage, resumeId, attachment, cwd: ctx.cwd }).catch((err) => {
+  runJob(job, {
+    userMessage,
+    resumeId,
+    attachment,
+    files,
+    cwd: ctx.cwd,
+    provider: ctx.provider,
+  }).catch((err) => {
     console.warn(`[chat ${job.id.slice(0, 6)}] runJob threw:`, err);
     const message = err instanceof Error ? err.message : String(err);
     appendEvent(job, "error", { message });
@@ -701,6 +791,85 @@ export async function handleChatRequest(
       /* ignore */
     }
   }
+}
+
+export async function handleChatAbortRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
+  if (req.method !== "POST") {
+    res.statusCode = 405;
+    res.end("Method Not Allowed");
+    return;
+  }
+  let body = "";
+  for await (const chunk of req) {
+    body += typeof chunk === "string" ? chunk : chunk.toString();
+    if (body.length > 1024) {
+      res.statusCode = 413;
+      res.end("payload too large");
+      return;
+    }
+  }
+  let parsed: { jobId?: string };
+  try {
+    parsed = JSON.parse(body || "{}");
+  } catch {
+    res.statusCode = 400;
+    res.end("Invalid JSON");
+    return;
+  }
+  const jobId = typeof parsed.jobId === "string" ? parsed.jobId : "";
+  const job = jobs.get(jobId);
+  res.setHeader("Content-Type", "application/json");
+  if (!job) {
+    res.statusCode = 404;
+    res.end(JSON.stringify({ ok: false, reason: "unknown or expired jobId" }));
+    return;
+  }
+  if (job.finished) {
+    res.statusCode = 200;
+    res.end(JSON.stringify({ ok: true, alreadyFinished: true }));
+    return;
+  }
+  job.aborted = true;
+  // Best-effort immediate interrupt of the in-flight SDK request. If the loop
+  // happens to be between turns (currentQuery cleared), the next runTurn's
+  // first isAborted() check will bail out right away.
+  const q = job.currentQuery;
+  if (q) {
+    try {
+      await q.interrupt();
+    } catch (err) {
+      console.warn(
+        `[chat ${jobId.slice(0, 6)}] interrupt threw:`,
+        err instanceof Error ? err.message : err,
+      );
+    }
+  }
+  console.log(`[chat ${jobId.slice(0, 6)}] abort requested`);
+  res.statusCode = 200;
+  res.end(JSON.stringify({ ok: true }));
+}
+
+export function handleChatProviderRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  ctx: ChatContext,
+): void {
+  if (req.method !== "GET") {
+    res.statusCode = 405;
+    res.end("Method Not Allowed");
+    return;
+  }
+  res.statusCode = 200;
+  res.setHeader("Content-Type", "application/json");
+  res.end(
+    JSON.stringify({
+      id: ctx.provider.id,
+      displayName: ctx.provider.displayName,
+    }),
+  );
 }
 
 export async function handleChatAttachRequest(

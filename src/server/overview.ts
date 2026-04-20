@@ -91,15 +91,29 @@ html, body {
 }
 #controls button:hover { background: var(--bw-bg-3); }
 #controls button:active { background: var(--bw-accent-soft); color: var(--bw-accent-hover); }
-#empty {
+#empty-hint {
   position: fixed; inset: 0;
-  display: flex; align-items: center; justify-content: center;
+  display: none; align-items: center; justify-content: center;
   font-size: 14px;
   color: var(--bw-fg-muted);
   font-family: var(--bw-font-sans);
   letter-spacing: 0.1px;
+  pointer-events: none;
+  z-index: 5;
 }
-#empty code {
+body.bw-empty #empty-hint { display: flex; }
+#empty-hint .bw-empty-inner {
+  pointer-events: auto;
+  background: rgba(255,253,248,0.88);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--bw-line-subtle);
+  border-radius: var(--bw-r-md);
+  padding: var(--bw-s-3) var(--bw-s-4);
+  box-shadow: var(--bw-sh-sm);
+  display: flex; align-items: center; gap: var(--bw-s-2);
+}
+#empty-hint code {
   font-family: var(--bw-font-mono);
   background: var(--bw-bg-2);
   border: 1px solid var(--bw-line-subtle);
@@ -107,6 +121,15 @@ html, body {
   border-radius: var(--bw-r-xs);
   font-size: 12px;
   color: var(--bw-accent-hover);
+}
+#empty-hint .bw-empty-import {
+  margin-left: 4px;
+  padding: 6px 12px;
+  border: 1px solid var(--bw-line);
+  background: var(--bw-bg-2);
+  border-radius: 6px;
+  cursor: pointer;
+  font: inherit; font-size: 12px;
 }
 
 #panel {
@@ -123,9 +146,12 @@ html, body {
   color: var(--bw-fg);
 }
 #panel.open { transform: translateX(0); box-shadow: var(--bw-sh-xl); }
-#panel-tab {
+#panel-tabs {
   position: absolute; left: 0; top: 50%;
   transform: translate(-100%, -50%);
+  display: flex; flex-direction: column; gap: 4px;
+}
+.panel-tab {
   background: var(--bw-bg-1);
   border: 1px solid var(--bw-line);
   border-right: 0;
@@ -140,9 +166,117 @@ html, body {
   letter-spacing: 1.6px;
   text-transform: uppercase;
   user-select: none;
-  transition: background var(--bw-dur-fast) var(--bw-ease), border-color var(--bw-dur-fast) var(--bw-ease);
+  transition: background var(--bw-dur-fast) var(--bw-ease),
+              border-color var(--bw-dur-fast) var(--bw-ease),
+              color var(--bw-dur-fast) var(--bw-ease);
 }
-#panel-tab:hover { background: var(--bw-bg-3); border-color: var(--bw-line-strong); }
+.panel-tab:hover { background: var(--bw-bg-3); border-color: var(--bw-line-strong); }
+.panel-tab.is-active {
+  background: var(--bw-accent);
+  color: #fff;
+  border-color: var(--bw-accent);
+}
+#panel-pane-assets {
+  display: none;
+  flex: 1; min-height: 0; flex-direction: column;
+  padding: var(--bw-s-4);
+  gap: var(--bw-s-3);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--bw-line-strong) transparent;
+  position: relative;
+}
+#panel-pane-assets.is-visible { display: flex; }
+#panel-body.is-hidden { display: none; }
+#panel-pane-assets .bw-asset-drop {
+  border: 2px dashed var(--bw-line);
+  border-radius: var(--bw-r-md);
+  padding: 18px 14px;
+  text-align: center;
+  color: var(--bw-fg-subtle);
+  font-size: 12px;
+  background: var(--bw-bg-0);
+  cursor: pointer;
+  transition: border-color var(--bw-dur-fast) var(--bw-ease),
+              background var(--bw-dur-fast) var(--bw-ease);
+}
+#panel-pane-assets .bw-asset-drop:hover {
+  border-color: var(--bw-accent);
+  background: var(--bw-accent-soft);
+}
+#panel-pane-assets .bw-asset-drop .primary {
+  color: var(--bw-fg); font-weight: 600; font-size: 13px; margin-bottom: 4px;
+}
+#panel-pane-assets .bw-asset-drop .sub {
+  color: var(--bw-fg-subtle); font-size: 11px;
+}
+#panel-pane-assets .bw-asset-status {
+  font-size: 11px; color: var(--bw-fg-subtle);
+  font-family: var(--bw-font-mono); display: none;
+}
+#panel-pane-assets .bw-asset-grid {
+  display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px;
+}
+#panel-pane-assets .bw-asset-tile {
+  background: var(--bw-bg-2);
+  border: 1px solid var(--bw-line-subtle);
+  border-radius: var(--bw-r-md);
+  overflow: hidden;
+  display: flex; flex-direction: column;
+}
+#panel-pane-assets .bw-asset-preview {
+  height: 110px;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--bw-bg-0);
+  color: var(--bw-fg-subtle);
+  font-family: var(--bw-font-mono);
+  font-size: 10.5px;
+}
+#panel-pane-assets .bw-asset-preview img {
+  max-width: 100%; max-height: 100%; object-fit: contain;
+}
+#panel-pane-assets .bw-asset-meta {
+  padding: 6px 8px; display: flex; flex-direction: column; gap: 3px;
+}
+#panel-pane-assets .bw-asset-name {
+  font-size: 11.5px; color: var(--bw-fg);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#panel-pane-assets .bw-asset-sub {
+  font-size: 10px; color: var(--bw-fg-subtle);
+  font-family: var(--bw-font-mono);
+}
+#panel-pane-assets .bw-asset-actions {
+  display: flex; gap: 4px; margin-top: 4px;
+}
+#panel-pane-assets .bw-asset-actions > div {
+  flex: 1; text-align: center; cursor: pointer; padding: 3px 0;
+  font-size: 10px;
+  border: 1px solid var(--bw-line);
+  border-radius: var(--bw-r-xs);
+  background: var(--bw-bg-0);
+  color: var(--bw-fg-muted);
+  transition: background var(--bw-dur-fast) var(--bw-ease),
+              color var(--bw-dur-fast) var(--bw-ease);
+}
+#panel-pane-assets .bw-asset-actions > div:hover { background: var(--bw-bg-1); color: var(--bw-fg); }
+#panel-pane-assets .bw-asset-actions .danger { color: var(--bw-danger-fg); }
+#panel-pane-assets .bw-asset-actions .danger:hover { background: var(--bw-danger-soft); color: var(--bw-danger); }
+#panel-pane-assets .bw-asset-empty {
+  padding: 24px 12px; text-align: center;
+  color: var(--bw-fg-subtle); font-size: 12px; line-height: 1.6;
+}
+#panel-pane-assets .bw-asset-drop-overlay {
+  position: absolute; inset: 4px;
+  background: rgba(0,47,167,0.10);
+  border: 2px dashed var(--bw-accent);
+  border-radius: var(--bw-r-md);
+  display: none;
+  align-items: center; justify-content: center;
+  color: var(--bw-accent);
+  font-weight: 600; font-size: 14px; letter-spacing: 0.3px;
+  z-index: 10; pointer-events: none;
+}
 #panel-body {
   flex: 1;
   overflow-y: auto;
@@ -335,18 +469,18 @@ html, body {
   white-space: nowrap;
   pointer-events: none;
 }
-#import-modal[hidden] { display: none; }
-#import-modal {
+#import-modal[hidden], #export-modal[hidden] { display: none; }
+#import-modal, #export-modal {
   position: fixed; inset: 0; z-index: 100;
   font-family: var(--bw-font-sans);
 }
-#import-modal .bw-modal-backdrop {
+#import-modal .bw-modal-backdrop, #export-modal .bw-modal-backdrop {
   position: absolute; inset: 0;
   background: rgba(20, 20, 20, 0.32);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
 }
-#import-modal .bw-modal-card {
+#import-modal .bw-modal-card, #export-modal .bw-modal-card {
   position: relative;
   width: 440px; max-width: calc(100vw - 32px);
   margin: 12vh auto 0;
@@ -357,13 +491,40 @@ html, body {
   box-shadow: var(--bw-sh-xl);
   color: var(--bw-fg);
 }
-#import-modal h3 {
+#export-modal .bw-modal-card {
+  width: 560px;
+  padding: 0;
+  max-height: calc(100vh - 48px);
+  margin: 24px auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+#export-modal .bw-xp-header {
+  padding: 22px 24px 0;
+}
+#export-modal .bw-xp-body {
+  padding: 4px 24px 18px;
+  overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+#export-modal .bw-xp-footer {
+  padding: 14px 24px 18px;
+  border-top: 1px solid var(--bw-line);
+  background: var(--bw-bg-1);
+  flex: 0 0 auto;
+}
+#export-modal .bw-xp-footer .bw-modal-error { margin-top: 0; margin-bottom: 10px; }
+#export-modal .bw-xp-footer .bw-modal-error:empty { display: none; }
+#export-modal .bw-xp-footer .bw-modal-actions { margin-top: 0; }
+#import-modal h3, #export-modal h3 {
   margin: 0 0 6px;
   font-size: 16px;
   font-weight: 600;
   letter-spacing: -0.2px;
 }
-#import-modal .bw-modal-hint {
+#import-modal .bw-modal-hint, #export-modal .bw-modal-hint {
   margin: 0 0 14px;
   color: var(--bw-fg-muted);
   font-size: 12.5px;
@@ -371,7 +532,11 @@ html, body {
 }
 #import-modal input[type="url"],
 #import-modal input[type="text"],
-#import-modal input[type="number"] {
+#import-modal input[type="number"],
+#export-modal input[type="url"],
+#export-modal input[type="text"],
+#export-modal input[type="number"],
+#export-modal select {
   width: 100%;
   padding: 9px 11px;
   border: 1px solid var(--bw-line);
@@ -384,11 +549,11 @@ html, body {
   outline: none;
   transition: border-color var(--bw-dur-fast) var(--bw-ease);
 }
-#import-modal input:focus { border-color: var(--bw-accent); }
-#import-modal .bw-modal-row {
+#import-modal input:focus, #export-modal input:focus, #export-modal select:focus { border-color: var(--bw-accent); }
+#import-modal .bw-modal-row, #export-modal .bw-modal-row {
   display: flex; gap: 10px; margin-top: 10px;
 }
-#import-modal .bw-modal-row label {
+#import-modal .bw-modal-row label, #export-modal .bw-modal-row label {
   flex: 1;
   font-size: 11px;
   color: var(--bw-fg-muted);
@@ -396,8 +561,101 @@ html, body {
   text-transform: uppercase;
   letter-spacing: 0.4px;
 }
-#import-modal .bw-modal-row label input { font-size: 13px; text-transform: none; letter-spacing: 0; }
-#import-modal .bw-modal-error {
+#import-modal .bw-modal-row label input, #export-modal .bw-modal-row label input { font-size: 13px; text-transform: none; letter-spacing: 0; }
+
+/* Export modal — scoped form + format-list styles (do not share with
+   #import-modal — label flex-direction differs). */
+#export-modal .bw-xp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 14px;
+}
+#export-modal .bw-xp-field-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--bw-fg-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+#export-modal .bw-xp-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--bw-bg-0, #fff);
+  border: 1px solid var(--bw-line);
+  font-size: 12.5px;
+  color: var(--bw-fg);
+  cursor: pointer;
+  text-transform: none;
+  letter-spacing: 0;
+  width: fit-content;
+  transition: background var(--bw-dur-fast) var(--bw-ease);
+}
+#export-modal .bw-xp-all:hover { background: var(--bw-bg-2); }
+#export-modal .bw-xp-all input[type="checkbox"] {
+  width: 14px; height: 14px; margin: 0; flex: none;
+  accent-color: var(--bw-accent, #2b6ef6);
+  cursor: pointer;
+}
+#export-modal select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+#export-modal .bw-xp-formats {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--bw-line);
+  border-radius: 8px;
+  background: var(--bw-bg-0, #fff);
+}
+#export-modal .bw-xp-fmt {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 10px;
+  align-items: flex-start;
+  padding: 8px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background var(--bw-dur-fast) var(--bw-ease);
+  text-transform: none;
+  letter-spacing: 0;
+}
+#export-modal .bw-xp-fmt:hover { background: var(--bw-bg-2); }
+#export-modal .bw-xp-fmt input[type="checkbox"] {
+  width: 15px; height: 15px;
+  margin: 2px 0 0 0;
+  flex: none;
+  accent-color: var(--bw-accent, #2b6ef6);
+  cursor: pointer;
+}
+#export-modal .bw-xp-fmt-title {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--bw-fg);
+  line-height: 1.3;
+}
+#export-modal .bw-xp-fmt-desc {
+  display: block;
+  font-size: 12px;
+  color: var(--bw-fg-muted);
+  line-height: 1.4;
+  margin-top: 2px;
+}
+#export-modal .bw-xp-fmt-desc code {
+  font-family: var(--bw-font-mono);
+  font-size: 11.5px;
+  background: var(--bw-bg-2);
+  padding: 0 4px;
+  border-radius: 3px;
+}
+#import-modal .bw-modal-error, #export-modal .bw-modal-error {
   margin-top: 12px;
   color: #c84b34;
   font-size: 12px;
@@ -405,11 +663,11 @@ html, body {
   font-family: var(--bw-font-mono);
   word-break: break-word;
 }
-#import-modal .bw-modal-actions {
+#import-modal .bw-modal-actions, #export-modal .bw-modal-actions {
   display: flex; gap: 8px; justify-content: flex-end;
   margin-top: 18px;
 }
-#import-modal .bw-modal-actions button {
+#import-modal .bw-modal-actions button, #export-modal .bw-modal-actions button {
   padding: 8px 16px;
   border: 1px solid var(--bw-line);
   background: var(--bw-bg-2);
@@ -420,17 +678,17 @@ html, body {
   color: var(--bw-fg);
   transition: background var(--bw-dur-fast) var(--bw-ease);
 }
-#import-modal .bw-modal-actions button:hover:not(:disabled) { background: var(--bw-bg-3); }
-#import-modal .bw-modal-actions button.primary {
+#import-modal .bw-modal-actions button:hover:not(:disabled), #export-modal .bw-modal-actions button:hover:not(:disabled) { background: var(--bw-bg-3); }
+#import-modal .bw-modal-actions button.primary, #export-modal .bw-modal-actions button.primary {
   background: var(--bw-accent, #2b6ef6);
   color: #fff;
   border-color: var(--bw-accent, #2b6ef6);
 }
-#import-modal .bw-modal-actions button.primary:hover:not(:disabled) {
+#import-modal .bw-modal-actions button.primary:hover:not(:disabled), #export-modal .bw-modal-actions button.primary:hover:not(:disabled) {
   background: var(--bw-accent-hover, #1f59d9);
 }
-#import-modal .bw-modal-actions button:disabled { opacity: 0.55; cursor: not-allowed; }
-#import-modal .bw-modal-loading {
+#import-modal .bw-modal-actions button:disabled, #export-modal .bw-modal-actions button:disabled { opacity: 0.55; cursor: not-allowed; }
+#import-modal .bw-modal-loading, #export-modal .bw-modal-loading {
   display: none;
   margin-top: 12px;
   padding: 10px 12px;
@@ -440,7 +698,7 @@ html, body {
   color: var(--bw-fg-muted);
   font-family: var(--bw-font-mono);
 }
-#import-modal.loading .bw-modal-loading { display: block; }
+#import-modal.loading .bw-modal-loading, #export-modal.loading .bw-modal-loading { display: block; }
 `;
 
 const IMPORT_MODAL_HTML = `
@@ -462,6 +720,233 @@ const IMPORT_MODAL_HTML = `
     <div class="bw-modal-loading">Scraping page, downloading assets... tab must stay open.</div>
   </div>
 </div>`;
+
+const EXPORT_MODAL_HTML = `
+<div id="export-modal" hidden>
+  <div class="bw-modal-backdrop"></div>
+  <div class="bw-modal-card">
+    <div class="bw-xp-header">
+      <h3>Export board</h3>
+      <p class="bw-modal-hint">Pick one or more output formats. Each writes to <code>out/export/&lt;board&gt;/</code>.</p>
+    </div>
+
+    <div class="bw-xp-body">
+    <div class="bw-xp-field">
+      <label class="bw-xp-field-label" for="export-board">Board</label>
+      <select id="export-board"></select>
+      <label class="bw-xp-all"><input type="checkbox" id="export-all-boards" /><span>Export all boards</span></label>
+    </div>
+
+    <div class="bw-xp-field">
+      <span class="bw-xp-field-label">Formats</span>
+      <div class="bw-xp-formats">
+        <label class="bw-xp-fmt"><input type="checkbox" id="fmt-zip" checked /><span><span class="bw-xp-fmt-title">Project ZIP</span><span class="bw-xp-fmt-desc">Resumable snapshot — boards, components, tokens, config</span></span></label>
+        <label class="bw-xp-fmt"><input type="checkbox" id="fmt-agent" checked /><span><span class="bw-xp-fmt-title">AI agent bundle</span><span class="bw-xp-fmt-desc">ZIP + EXPORT.md + IR + render.png + consumer skill</span></span></label>
+        <label class="bw-xp-fmt"><input type="checkbox" id="fmt-png" /><span><span class="bw-xp-fmt-title">PNG</span><span class="bw-xp-fmt-desc">Raster screenshot at authored pixel size</span></span></label>
+        <label class="bw-xp-fmt"><input type="checkbox" id="fmt-jpeg" /><span><span class="bw-xp-fmt-title">JPEG</span><span class="bw-xp-fmt-desc">Raster screenshot (quality 92), smaller files than PNG</span></span></label>
+        <label class="bw-xp-fmt"><input type="checkbox" id="fmt-pdf" /><span><span class="bw-xp-fmt-title">PDF</span><span class="bw-xp-fmt-desc">Single page, vector text preserved (Chromium print-to-PDF)</span></span></label>
+        <label class="bw-xp-fmt"><input type="checkbox" id="fmt-html" /><span><span class="bw-xp-fmt-title">HTML + CSS</span><span class="bw-xp-fmt-desc">Static, framework-free (semantic HTML with deduped classes)</span></span></label>
+        <label class="bw-xp-fmt"><input type="checkbox" id="fmt-react" /><span><span class="bw-xp-fmt-title">Clean React</span><span class="bw-xp-fmt-desc">Loose .tsx files with <code>window.*</code> plumbing unwrapped</span></span></label>
+        <label class="bw-xp-fmt"><input type="checkbox" id="fmt-figma" /><span><span class="bw-xp-fmt-title">Figma</span><span class="bw-xp-fmt-desc">JSON payload + companion plugin template</span></span></label>
+        <label class="bw-xp-fmt"><input type="checkbox" id="fmt-vite" /><span><span class="bw-xp-fmt-title">Vite starter</span><span class="bw-xp-fmt-desc">Runnable project — <code>pnpm install && pnpm dev</code></span></span></label>
+        <label class="bw-xp-fmt"><input type="checkbox" id="fmt-next" /><span><span class="bw-xp-fmt-title">Next.js starter</span><span class="bw-xp-fmt-desc">App Router, runnable — <code>pnpm install && pnpm dev</code></span></span></label>
+      </div>
+    </div>
+
+    <div class="bw-xp-field">
+      <label class="bw-xp-field-label" for="export-target">Target hint <span style="text-transform:none;letter-spacing:0;font-weight:400;opacity:0.7;">(optional)</span></label>
+      <input id="export-target" type="text" placeholder="e.g. port to SwiftUI, recreate in Next.js" autocomplete="off" />
+    </div>
+
+    <div class="bw-xp-field">
+      <label class="bw-xp-field-label" for="export-responsive">Responsive</label>
+      <select id="export-responsive">
+        <option value="off" selected>Off — pixel-perfect (authored size)</option>
+        <option value="scale">Scale-to-fit — shrinks to viewport (HTML, Vite, Next)</option>
+        <option value="breakpoints">Breakpoints — @media queries (HTML only; requires configured breakpoints)</option>
+      </select>
+    </div>
+
+    <div class="bw-modal-loading">Rendering board + emitting formats... takes a few seconds.</div>
+    <div id="export-result" style="display:none;margin-top:12px;font-size:12px;"></div>
+    </div>
+
+    <div class="bw-xp-footer">
+      <div class="bw-modal-error" id="export-error"></div>
+      <div class="bw-modal-actions">
+        <button id="export-cancel" type="button">Cancel</button>
+        <button id="export-submit" class="primary" type="button">Export</button>
+      </div>
+    </div>
+  </div>
+</div>`;
+
+const EXPORT_MODAL_JS = `
+(function(){
+  var modal = document.getElementById('export-modal');
+  if (!modal) return;
+  var backdrop = modal.querySelector('.bw-modal-backdrop');
+  var boardSel = document.getElementById('export-board');
+  var targetInput = document.getElementById('export-target');
+  var errEl = document.getElementById('export-error');
+  var resultEl = document.getElementById('export-result');
+  var cancelBtn = document.getElementById('export-cancel');
+  var submitBtn = document.getElementById('export-submit');
+  var fmts = ['zip','agent','png','jpeg','pdf','html','react','figma','vite','next'];
+  var allBoardsToggle = document.getElementById('export-all-boards');
+  function getChecked() {
+    var out = [];
+    for (var i = 0; i < fmts.length; i++) {
+      var el = document.getElementById('fmt-' + fmts[i]);
+      if (el && el.checked) out.push(fmts[i]);
+    }
+    return out;
+  }
+  function syncAllBoardsState() {
+    if (!allBoardsToggle) return;
+    boardSel.disabled = !!allBoardsToggle.checked;
+  }
+  async function populateBoards(){
+    try {
+      var res = await fetch('/__boardwright/boards.json');
+      var data = await res.json();
+      var boards = (data && data.boards) || [];
+      boardSel.innerHTML = '';
+      for (var i = 0; i < boards.length; i++) {
+        var o = document.createElement('option');
+        o.value = boards[i].name;
+        o.textContent = boards[i].name + ' (' + boards[i].width + '×' + boards[i].height + ')';
+        boardSel.appendChild(o);
+      }
+    } catch (e) { errEl.textContent = 'could not load boards: ' + (e && e.message || e); }
+  }
+  function open(boardName){
+    modal.hidden = false;
+    modal.classList.remove('loading');
+    errEl.textContent = '';
+    resultEl.style.display = 'none';
+    resultEl.innerHTML = '';
+    submitBtn.disabled = false;
+    cancelBtn.disabled = false;
+    if (allBoardsToggle) { allBoardsToggle.checked = false; }
+    syncAllBoardsState();
+    populateBoards().then(function(){
+      if (boardName) boardSel.value = boardName;
+    });
+  }
+  if (allBoardsToggle) allBoardsToggle.addEventListener('change', syncAllBoardsState);
+  function close(){ modal.hidden = true; }
+  window.__bwOpenExport = open;
+  if (backdrop) backdrop.addEventListener('click', function(){ if (!modal.classList.contains('loading')) close(); });
+  cancelBtn.addEventListener('click', close);
+  document.addEventListener('keydown', function(e){
+    if (e.key === 'Escape' && !modal.hidden && !modal.classList.contains('loading')) close();
+  });
+  function escapeHtml(s) {
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+  function renderProgress(progress, results) {
+    var lines = [];
+    if (results) {
+      lines.push('<div style="color:var(--bw-accent,#18a0fb);font-weight:600;margin-bottom:6px;">\u2713 Export complete</div>');
+      for (var i = 0; i < results.length; i++) {
+        var r = results[i];
+        lines.push('<div><b>' + escapeHtml(r.board) + '</b> \u2192 <code>' + escapeHtml(r.outDir) + '</code></div>');
+        for (var j = 0; j < r.artifacts.length; j++) {
+          var a = r.artifacts[j];
+          lines.push('<div style="padding-left:12px;color:var(--bw-fg-muted);">' + escapeHtml(a.format) + ': <code>' + escapeHtml(a.path) + '</code>' + (a.summary ? ' \u2014 ' + escapeHtml(a.summary) : '') + '</div>');
+        }
+      }
+    } else {
+      for (var k = 0; k < progress.length; k++) {
+        var p = progress[k];
+        lines.push('<div style="color:var(--bw-fg-muted);font-family:var(--bw-font-mono);font-size:11px;">' + escapeHtml(p) + '</div>');
+      }
+    }
+    resultEl.innerHTML = lines.join('');
+    resultEl.style.display = 'block';
+  }
+  submitBtn.addEventListener('click', async function(){
+    var formats = getChecked();
+    if (formats.length === 0) { errEl.textContent = 'pick at least one format'; return; }
+    var allBoards = !!(allBoardsToggle && allBoardsToggle.checked);
+    var board = allBoards ? undefined : boardSel.value;
+    if (!allBoards && !board) { errEl.textContent = 'pick a board'; return; }
+    errEl.textContent = '';
+    resultEl.style.display = 'none';
+    resultEl.innerHTML = '';
+    modal.classList.add('loading');
+    submitBtn.disabled = true;
+    cancelBtn.disabled = true;
+    var progressLines = [];
+    try {
+      var respEl = document.getElementById('export-responsive');
+      var responsiveVal = respEl && respEl.value ? respEl.value : 'off';
+      var payload = {
+        board: board,
+        allBoards: allBoards || undefined,
+        formats: formats,
+        target: (targetInput.value || '').trim() || undefined,
+        responsive: (responsiveVal === 'scale' || responsiveVal === 'breakpoints') ? responsiveVal : undefined,
+        stream: true,
+      };
+      var res = await fetch('/api/export', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'text/event-stream' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok || !res.body) {
+        var data = await res.json().catch(function(){ return null; });
+        errEl.textContent = (data && data.error) || ('HTTP ' + res.status);
+        modal.classList.remove('loading');
+        submitBtn.disabled = false;
+        cancelBtn.disabled = false;
+        return;
+      }
+      var reader = res.body.getReader();
+      var decoder = new TextDecoder('utf-8');
+      var buf = '';
+      var finalResults = null;
+      var errorMsg = null;
+      while (true) {
+        var chunk = await reader.read();
+        if (chunk.done) break;
+        buf += decoder.decode(chunk.value, { stream: true });
+        var parts = buf.split('\\n\\n');
+        buf = parts.pop();
+        for (var ci = 0; ci < parts.length; ci++) {
+          var raw = parts[ci].replace(/^data:\\s*/, '');
+          if (!raw) continue;
+          try {
+            var ev = JSON.parse(raw);
+            if (ev.kind === 'start') progressLines.push('starting: ' + (ev.formats || []).join(', '));
+            else if (ev.kind === 'board:start') progressLines.push('board ' + ev.board + ' (' + (ev.index + 1) + '/' + ev.total + ')');
+            else if (ev.kind === 'ir:done') progressLines.push('  IR extracted');
+            else if (ev.kind === 'emit:start') progressLines.push('  emitting ' + ev.format + '\u2026');
+            else if (ev.kind === 'emit:done') progressLines.push('  \u2713 ' + ev.format);
+            else if (ev.kind === 'done') finalResults = ev.results;
+            else if (ev.kind === 'error') errorMsg = ev.message;
+            renderProgress(progressLines, null);
+          } catch (_) { /* skip malformed */ }
+        }
+      }
+      modal.classList.remove('loading');
+      submitBtn.disabled = false;
+      cancelBtn.disabled = false;
+      if (errorMsg) {
+        errEl.textContent = errorMsg;
+        return;
+      }
+      if (finalResults) renderProgress(progressLines, finalResults);
+    } catch (e) {
+      modal.classList.remove('loading');
+      submitBtn.disabled = false;
+      cancelBtn.disabled = false;
+      errEl.textContent = (e && e.message) || String(e);
+    }
+  });
+})();
+`;
 
 const IMPORT_MODAL_JS = `
 (function(){
@@ -536,10 +1021,6 @@ const IMPORT_MODAL_JS = `
 export function renderOverviewHtml(cfg: BoardwrightConfig): string {
   const boards = cfg.boards;
 
-  if (boards.length === 0) {
-    return `<!doctype html><html><head><meta charset="utf-8"><title>Boardwright</title>${UI_FONT_HEAD}<style>${OVERVIEW_CSS}</style></head><body><div id="empty">No boards yet. Run <code>boardwright add &lt;name&gt;</code> or click <button id="empty-import" style="margin-left:6px;padding:6px 12px;border:1px solid var(--bw-line);background:var(--bw-bg-2);border-radius:6px;cursor:pointer;font:inherit;font-size:12px">+ Import URL</button></div>${IMPORT_MODAL_HTML}<script>${IMPORT_MODAL_JS}</script><script>document.getElementById('empty-import').addEventListener('click',function(){window.__bwOpenImport&&window.__bwOpenImport();});</script></body></html>`;
-  }
-
   // All layout + DOM mutation happens client-side so that live reloads
   // (new board added, renamed, removed) reconcile in place without a full
   // page reload — the chat drawer and comment pins keep their state.
@@ -563,6 +1044,7 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
     var fitPending = true;   // true until the first successful fit()
 
     function layoutTotals(boards) {
+      if (boards.length === 0) return { w: 0, h: 0 };
       var x = 0;
       var maxH = 0;
       for (var i = 0; i < boards.length; i++) {
@@ -651,6 +1133,7 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
       world.style.width = total.w + 'px';
       world.style.height = total.h + 'px';
       currentBoards = boards;
+      document.body.classList.toggle('bw-empty', boards.length === 0);
       apply();
     }
 
@@ -763,14 +1246,216 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
     var controlsByBoard = {};   // name → { declaration, values }
     var panelBody = document.getElementById('panel-body');
     var panel = document.getElementById('panel');
-    var panelTab = document.getElementById('panel-tab');
+    var panelTabs = document.querySelectorAll('#panel-tabs .panel-tab');
+    var activePane = 'controls';
     function syncPanelState() {
       document.body.classList.toggle('bw-panel-open', panel.classList.contains('open'));
     }
-    panelTab.addEventListener('click', function () {
-      panel.classList.toggle('open');
-      syncPanelState();
-    });
+    var paneAssetsEl = document.getElementById('panel-pane-assets');
+    function activatePane(name) {
+      activePane = name;
+      for (var i = 0; i < panelTabs.length; i++) {
+        var t = panelTabs[i];
+        t.classList.toggle('is-active', t.getAttribute('data-pane') === name);
+      }
+      if (name === 'assets') {
+        panelBody.classList.add('is-hidden');
+        if (paneAssetsEl) paneAssetsEl.classList.add('is-visible');
+      } else {
+        panelBody.classList.remove('is-hidden');
+        if (paneAssetsEl) paneAssetsEl.classList.remove('is-visible');
+      }
+    }
+    for (var ti = 0; ti < panelTabs.length; ti++) {
+      (function (tab) {
+        tab.addEventListener('click', function () {
+          var target = tab.getAttribute('data-pane');
+          var isOpen = panel.classList.contains('open');
+          if (isOpen && activePane === target) {
+            panel.classList.remove('open');
+          } else {
+            panel.classList.add('open');
+            activatePane(target);
+          }
+          syncPanelState();
+        });
+      })(panelTabs[ti]);
+    }
+    activatePane('controls');
+
+    // ---- Assets pane -----------------------------------------------------
+    // Library UI inside the panel. Uses window.__bwAssets (from assets-ui.js)
+    // as the data layer — upload/remove/rename go through there so the chat
+    // @-mention menu stays in sync.
+    (function wireAssetsPane() {
+      var dropEl = document.getElementById('bw-asset-drop');
+      var statusEl = document.getElementById('bw-asset-status');
+      var gridEl = document.getElementById('bw-asset-grid');
+      var paneEl = document.getElementById('panel-pane-assets');
+      var overlayEl = document.getElementById('bw-asset-drop-overlay');
+      if (!dropEl || !gridEl || !paneEl) return;
+
+      var fileInput = document.createElement('input');
+      fileInput.type = 'file';
+      fileInput.multiple = true;
+      fileInput.accept = 'image/*,application/pdf,.svg';
+      fileInput.style.cssText = 'position:absolute;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;';
+      document.body.appendChild(fileInput);
+      dropEl.addEventListener('click', function () { fileInput.click(); });
+      fileInput.addEventListener('change', function () {
+        if (fileInput.files && fileInput.files.length) doUpload(fileInput.files);
+        fileInput.value = '';
+      });
+
+      function setStatus(msg, errored) {
+        if (!msg) {
+          statusEl.style.display = 'none';
+          statusEl.textContent = '';
+          return;
+        }
+        statusEl.style.display = 'block';
+        statusEl.textContent = msg;
+        statusEl.style.color = errored ? 'var(--bw-danger-fg)' : 'var(--bw-fg-subtle)';
+      }
+
+      function doUpload(fileList) {
+        if (!window.__bwAssets) return;
+        setStatus('Uploading ' + fileList.length + ' file' + (fileList.length === 1 ? '' : 's') + '…');
+        window.__bwAssets.upload(fileList)
+          .then(function (res) {
+            var n = (res.files || []).length;
+            setStatus('Uploaded ' + n + ' file' + (n === 1 ? '' : 's') + '.');
+            setTimeout(function () { setStatus(''); }, 1800);
+          })
+          .catch(function (err) {
+            setStatus('Upload failed: ' + (err && err.message ? err.message : err), true);
+          });
+      }
+
+      function formatSize(bytes) {
+        if (!bytes && bytes !== 0) return '—';
+        if (bytes < 1024) return bytes + ' B';
+        if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+        return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+      }
+
+      function renderGrid(items) {
+        gridEl.textContent = '';
+        var emptyEl = paneEl.querySelector('.bw-asset-empty');
+        if (emptyEl) emptyEl.parentNode.removeChild(emptyEl);
+        if (!items.length) {
+          var empty = document.createElement('div');
+          empty.className = 'bw-asset-empty';
+          empty.textContent = 'No assets yet. Drop files above or click to upload.';
+          paneEl.insertBefore(empty, gridEl);
+          return;
+        }
+        for (var i = 0; i < items.length; i++) gridEl.appendChild(renderTile(items[i]));
+      }
+
+      function renderTile(item) {
+        var wrap = document.createElement('div');
+        wrap.className = 'bw-asset-tile';
+        var prev = document.createElement('div');
+        prev.className = 'bw-asset-preview';
+        if (/^image\\//.test(item.mime)) {
+          var img = document.createElement('img');
+          img.src = item.url;
+          img.alt = item.name;
+          prev.appendChild(img);
+        } else {
+          prev.textContent = (item.mime || '').split('/')[1] || 'file';
+        }
+        wrap.appendChild(prev);
+
+        var meta = document.createElement('div');
+        meta.className = 'bw-asset-meta';
+        var nm = document.createElement('div');
+        nm.className = 'bw-asset-name';
+        nm.title = item.name;
+        nm.textContent = item.name;
+        meta.appendChild(nm);
+        var sub = document.createElement('div');
+        sub.className = 'bw-asset-sub';
+        sub.textContent = formatSize(item.size) + ' · ' + ((item.mime || '').split('/')[1] || item.mime || '');
+        meta.appendChild(sub);
+
+        var actions = document.createElement('div');
+        actions.className = 'bw-asset-actions';
+        actions.appendChild(makeAction('Copy', function () {
+          var abs = location.origin + item.url;
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(abs).catch(function () { window.prompt('Copy URL:', abs); });
+          } else {
+            window.prompt('Copy URL:', abs);
+          }
+        }));
+        actions.appendChild(makeAction('Rename', function () {
+          var next = window.prompt('Rename ' + item.name + ' to:', item.name);
+          if (!next || next === item.name || !window.__bwAssets) return;
+          window.__bwAssets.rename(item.path, next).catch(function (err) { alert('Rename failed: ' + err.message); });
+        }));
+        actions.appendChild(makeAction('Delete', function () {
+          if (!window.confirm('Delete ' + item.name + '?') || !window.__bwAssets) return;
+          window.__bwAssets.remove(item.path).catch(function (err) { alert('Delete failed: ' + err.message); });
+        }, true));
+        meta.appendChild(actions);
+
+        wrap.appendChild(meta);
+        return wrap;
+      }
+
+      function makeAction(label, onClick, danger) {
+        var b = document.createElement('div');
+        b.textContent = label;
+        if (danger) b.className = 'danger';
+        b.addEventListener('click', onClick);
+        return b;
+      }
+
+      // Drop handler on the entire assets pane so any space accepts files.
+      var dragDepth = 0;
+      function hasFiles(e) {
+        var dt = e.dataTransfer;
+        if (!dt || !dt.types) return false;
+        for (var i = 0; i < dt.types.length; i++) if (dt.types[i] === 'Files') return true;
+        return false;
+      }
+      paneEl.addEventListener('dragenter', function (e) {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        dragDepth++;
+        overlayEl.style.display = 'flex';
+      });
+      paneEl.addEventListener('dragover', function (e) {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+      });
+      paneEl.addEventListener('dragleave', function (e) {
+        if (!hasFiles(e)) return;
+        dragDepth--;
+        if (dragDepth <= 0) { dragDepth = 0; overlayEl.style.display = 'none'; }
+      });
+      paneEl.addEventListener('drop', function (e) {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        dragDepth = 0;
+        overlayEl.style.display = 'none';
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+          doUpload(e.dataTransfer.files);
+        }
+      });
+
+      function waitForAssets() {
+        if (window.__bwAssets && typeof window.__bwAssets.subscribe === 'function') {
+          window.__bwAssets.subscribe(renderGrid);
+        } else {
+          setTimeout(waitForAssets, 60);
+        }
+      }
+      waitForAssets();
+    })();
 
     function sendParams(name, values) {
       var entry = frameMap[name];
@@ -1562,6 +2247,20 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
       var inField = a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable);
       var mod = e.metaKey || e.ctrlKey;
 
+      // --- A — open the Assets panel (no modifier, not in a field)
+      if (!inField && !mod && (e.key === 'a' || e.key === 'A')) {
+        e.preventDefault();
+        var isOpen = panel.classList.contains('open');
+        if (isOpen && activePane === 'assets') {
+          panel.classList.remove('open');
+        } else {
+          panel.classList.add('open');
+          activatePane('assets');
+        }
+        syncPanelState();
+        return;
+      }
+
       // --- Cmd+Z / Cmd+Shift+Z — undo/redo (only when a tweak is active)
       if (!inField && mod && (e.key === 'z' || e.key === 'Z')) {
         e.preventDefault();
@@ -2134,7 +2833,11 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
         try {
           var resp = await fetch('/__boardwright/boards.json', { cache: 'no-store' });
           var payload = await resp.json();
-          if (payload && Array.isArray(payload.boards)) render(payload.boards);
+          if (payload && Array.isArray(payload.boards)) {
+            render(payload.boards);
+            // First boards arriving after an empty start — run the initial fit.
+            if (fitPending && payload.boards.length > 0) fit();
+          }
           // After reconcile, iframes for already-mounted boards keep their
           // content — kick them so renamed/edited boards refresh.
           postToIframes('reload');
@@ -2166,26 +2869,52 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
       <div id="world"></div>
     </div>
     <div id="hud">loading…</div>
+    <div id="empty-hint">
+      <div class="bw-empty-inner">
+        <span>No boards yet. Run <code>boardwright add &lt;name&gt;</code> or click</span>
+        <button class="bw-empty-import" id="empty-hint-import">+ Import URL</button>
+      </div>
+    </div>
     <div id="controls">
       <button id="btn-out" title="Zoom out">−</button>
       <button id="btn-in" title="Zoom in">+</button>
       <button id="btn-fit" title="Fit all">Fit</button>
       <button id="btn-reset" title="Reset">Reset</button>
       <button id="btn-import" title="Scrape a live URL into a new board">+ Import URL</button>
+      <button id="btn-export" title="Export this canvas to ZIP, React, HTML, Figma, or an AI-agent bundle">\u2191 Export</button>
     </div>
     <div id="panel">
-      <div id="panel-tab">Controls</div>
+      <div id="panel-tabs">
+        <div class="panel-tab is-active" data-pane="controls">Controls</div>
+        <div class="panel-tab" data-pane="assets">Assets</div>
+      </div>
       <div id="panel-body"></div>
+      <div id="panel-pane-assets">
+        <div class="bw-asset-drop" id="bw-asset-drop">
+          <div class="primary">Drop files or click to upload</div>
+          <div class="sub">Images · PDF · SVG · up to 20 MB each</div>
+        </div>
+        <div class="bw-asset-status" id="bw-asset-status"></div>
+        <div class="bw-asset-grid" id="bw-asset-grid"></div>
+        <div class="bw-asset-drop-overlay" id="bw-asset-drop-overlay">Drop to upload</div>
+      </div>
     </div>
     ${IMPORT_MODAL_HTML}
+    ${EXPORT_MODAL_HTML}
     <script>${script}</script>
     <script>${IMPORT_MODAL_JS}</script>
+    <script>${EXPORT_MODAL_JS}</script>
     <script>
       (function(){
         var b = document.getElementById('btn-import');
         if (b) b.addEventListener('click', function(){ window.__bwOpenImport && window.__bwOpenImport(); });
+        var e = document.getElementById('empty-hint-import');
+        if (e) e.addEventListener('click', function(){ window.__bwOpenImport && window.__bwOpenImport(); });
+        var x = document.getElementById('btn-export');
+        if (x) x.addEventListener('click', function(){ window.__bwOpenExport && window.__bwOpenExport(); });
       })();
     </script>
+    <script src="/__boardwright/assets-ui.js"></script>
     <script src="/__boardwright/chat-ui.js"></script>
     <script src="/__boardwright/design-ui.js"></script>
   </body>
