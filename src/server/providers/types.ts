@@ -1,4 +1,4 @@
-export type ProviderId = "claude" | "codex";
+export type ProviderId = "claude" | "codex" | "nvidia";
 
 export interface ProviderTurnInput {
   prompt: string;

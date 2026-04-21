@@ -67,7 +67,7 @@ program
   .option("--host <host>", "Host to bind", "localhost")
   .option(
     "--provider <id>",
-    "Chat backend: claude (Anthropic) or codex (OpenAI ChatGPT subscription)",
+    "Chat backend: claude (Anthropic), codex (ChatGPT subscription), or nvidia (NVIDIA NIM / MiniMax M2)",
   )
   .description("Start the dev server with live reload")
   .action(
@@ -368,14 +368,14 @@ breakpoint
 program
   .command("auth")
   .description(
-    "Authenticate the chat drawer (Anthropic key for Claude, or `codex login` OAuth for Codex)",
+    "Authenticate the chat drawer (Anthropic key for Claude, `codex login` OAuth for Codex, or NVIDIA API key for NIM/MiniMax)",
   )
   .option(
     "--provider <id>",
-    "claude (default) or codex (ChatGPT subscription via `codex login`)",
+    "claude (default), codex (ChatGPT subscription via `codex login`), or nvidia (NVIDIA NIM API key)",
     "claude",
   )
-  .option("--key <sk-ant-...>", "Set the Anthropic key non-interactively (claude only)")
+  .option("--key <token>", "Set the provider key non-interactively (claude: sk-ant-… / nvidia: nvapi-…)")
   .option("--show", "Show the currently-configured credentials (masked)")
   .option("--remove", "Remove stored credentials for the selected provider")
   .action(

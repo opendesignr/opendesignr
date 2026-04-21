@@ -147,6 +147,31 @@ export const UI_TOKENS_CSS = `
 
 body.bw-panel-open { --bw-rail-shift: -300px; }
 
+/* Dark theme — toggled via the moon/sun button in the top chrome. Scoped to
+   the overview body so the user's iframe boards keep their own appearance.
+   Color picks keep the warm-paper hierarchy (bg-0 darkest, bg-3 lightest of
+   the chrome scale) inverted so existing hover states still feel natural. */
+body.bw-theme-dark {
+  --bw-bg-0: #0E0D12;
+  --bw-bg-1: #17161C;
+  --bw-bg-2: #1F1E26;
+  --bw-bg-3: #2A2932;
+
+  --bw-line-subtle: rgba(255,253,244,0.06);
+  --bw-line: rgba(255,253,244,0.14);
+  --bw-line-strong: rgba(255,253,244,0.26);
+
+  --bw-fg: #F4F1EA;
+  --bw-fg-muted: #B9B6AF;
+  --bw-fg-subtle: #7A7880;
+
+  --bw-grid-minor: rgba(255,253,244,0.06);
+  --bw-grid-major: rgba(0,47,167,0.28);
+
+  --bw-accent-soft: rgba(30,64,240,0.18);
+  --bw-accent-softer: rgba(30,64,240,0.08);
+}
+
 /* ─────────────────────────────────────────────────────────
    Focus ring — universal, accent-colored, keyboard-only
    ───────────────────────────────────────────────────────── */

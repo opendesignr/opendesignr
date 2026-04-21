@@ -17,6 +17,20 @@ import {
   TOKENS_SOURCE_REL,
 } from "../tokens/sync.js";
 import { runExport, type ExportFormat } from "../export/pipeline.js";
+import {
+  SELECTION_TOOL_DEFS,
+  toolGetCurrentSelection,
+  toolPatchSelectedStyle,
+  toolPatchLoc,
+  toolAlignSelection,
+  toolDistributeSelection,
+  toolSetLayerOrder,
+  toolReplaceText,
+  toolInsertComponent,
+  toolProposeChange,
+  toolSelectByDescription,
+  type SelectByDescArgs,
+} from "./tools/selection.js";
 
 interface StartOptions {
   cwd: string;
@@ -195,6 +209,7 @@ export async function startMcpServer(opts: StartOptions): Promise<void> {
           required: ["board"],
         },
       },
+      ...SELECTION_TOOL_DEFS,
     ],
   }));
 
@@ -230,6 +245,107 @@ export async function startMcpServer(opts: StartOptions): Promise<void> {
             (args ?? {}) as ExportArgs,
             ensureDevServer,
           );
+        if (name === "get_current_selection") {
+          const s = await ensureDevServer(opts.cwd);
+          return await toolGetCurrentSelection(s.url);
+        }
+        if (name === "patch_selected_style") {
+          const s = await ensureDevServer(opts.cwd);
+          return await toolPatchSelectedStyle(
+            s.url,
+            (args ?? {}) as { styles?: Record<string, string> },
+          );
+        }
+        if (name === "patch_loc") {
+          const s = await ensureDevServer(opts.cwd);
+          return await toolPatchLoc(
+            s.url,
+            (args ?? {}) as {
+              board?: string;
+              loc?: string;
+              text?: string;
+              styles?: Record<string, string>;
+            },
+          );
+        }
+        if (name === "align_selection") {
+          const s = await ensureDevServer(opts.cwd);
+          return await toolAlignSelection(
+            s.url,
+            (args ?? {}) as { mode?: "left" | "center" | "right" | "top" | "middle" | "bottom" },
+          );
+        }
+        if (name === "distribute_selection") {
+          const s = await ensureDevServer(opts.cwd);
+          return await toolDistributeSelection(
+            s.url,
+            (args ?? {}) as { axis?: "horizontal" | "vertical" },
+          );
+        }
+        if (name === "set_layer_order") {
+          const s = await ensureDevServer(opts.cwd);
+          return await toolSetLayerOrder(
+            s.url,
+            (args ?? {}) as {
+              board?: string;
+              srcLoc?: string;
+              destLoc?: string;
+              position?: "before" | "after" | "child-start" | "child-end";
+            },
+          );
+        }
+        if (name === "replace_text") {
+          const s = await ensureDevServer(opts.cwd);
+          return await toolReplaceText(
+            s.url,
+            (args ?? {}) as {
+              board?: string;
+              loc?: string;
+              text?: string;
+              newText?: string;
+            },
+          );
+        }
+        if (name === "insert_component") {
+          const s = await ensureDevServer(opts.cwd);
+          return await toolInsertComponent(
+            s.url,
+            (args ?? {}) as {
+              board?: string;
+              targetLoc?: string;
+              targetText?: string;
+              position?: "before" | "after" | "child-start" | "child-end";
+              snippet?: string;
+              componentName?: string;
+            },
+          );
+        }
+        if (name === "propose_change") {
+          const s = await ensureDevServer(opts.cwd);
+          return await toolProposeChange(
+            s.url,
+            (args ?? {}) as Parameters<typeof toolProposeChange>[1],
+          );
+        }
+        if (name === "select_by_description") {
+          const s = await ensureDevServer(opts.cwd);
+          const cap = await ensureCapturer();
+          const cfg = await loadConfig(opts.cwd);
+          const getCatalog = async (boardName: string) => {
+            const b = findBoard(cfg, boardName);
+            if (!b) {
+              const names = cfg.boards.map((x) => x.name).join(", ");
+              throw new Error(
+                `Board '${boardName}' not found. Available: ${names || "(none)"}`,
+              );
+            }
+            return cap.catalog({ serverUrl: s.url, board: b });
+          };
+          return await toolSelectByDescription(
+            (args ?? {}) as SelectByDescArgs,
+            getCatalog,
+          );
+        }
         return {
           content: [{ type: "text", text: `Unknown tool: ${name}` }],
           isError: true,

@@ -36,7 +36,7 @@ function resolveProviderId(flag?: string): ProviderId {
   const raw = flag ?? process.env.BOARDWRIGHT_PROVIDER ?? "claude";
   if (!isProviderId(raw)) {
     console.error(
-      `\u001b[31m\u2717\u001b[0m unknown provider "${raw}" — expected "claude" or "codex"`,
+      `\u001b[31m\u2717\u001b[0m unknown provider "${raw}" — expected "claude", "codex", or "nvidia"`,
     );
     process.exit(1);
   }

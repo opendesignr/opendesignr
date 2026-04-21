@@ -1,6 +1,7 @@
 import readline from "node:readline";
 import {
-  clearCredentials,
+  clearAnthropicKey,
+  clearNvidiaKey,
   maskApiKey,
   readCredentials,
   writeCredentials,
@@ -21,8 +22,10 @@ export interface AuthOptions {
 
 export async function runAuth(opts: AuthOptions): Promise<void> {
   const provider = (opts.provider ?? "claude").toLowerCase();
-  if (provider !== "claude" && provider !== "codex") {
-    console.error(`Error: --provider must be "claude" or "codex" (got "${opts.provider}")`);
+  if (provider !== "claude" && provider !== "codex" && provider !== "nvidia") {
+    console.error(
+      `Error: --provider must be "claude", "codex", or "nvidia" (got "${opts.provider}")`,
+    );
     process.exit(1);
   }
 
@@ -31,13 +34,18 @@ export async function runAuth(opts: AuthOptions): Promise<void> {
     return;
   }
 
+  if (provider === "nvidia") {
+    await runNvidiaAuth(opts);
+    return;
+  }
+
   await runClaudeAuth(opts);
 }
 
 async function runClaudeAuth(opts: AuthOptions): Promise<void> {
   if (opts.remove) {
-    clearCredentials();
-    console.log("\u001b[32m\u2713\u001b[0m Stored API key removed.");
+    clearAnthropicKey();
+    console.log("[32m✓[0m Stored Anthropic API key removed.");
     return;
   }
   if (opts.show) {
@@ -77,15 +85,72 @@ async function runClaudeAuth(opts: AuthOptions): Promise<void> {
     process.exit(1);
   }
   if (!key.startsWith("sk-ant-")) {
-    console.error("Error: API key must start with sk-ant-");
+    console.error("Error: Anthropic API key must start with sk-ant-");
     process.exit(1);
   }
 
   writeCredentials({ anthropic_api_key: key });
   console.log(
-    "\u001b[32m\u2713\u001b[0m API key stored at ~/.boardwright/credentials.json (mode 0600).",
+    "[32m✓[0m API key stored at ~/.boardwright/credentials.json (mode 0600).",
   );
   console.log("  `boardwright serve` will now expose a chat drawer in the browser.");
+}
+
+async function runNvidiaAuth(opts: AuthOptions): Promise<void> {
+  if (opts.remove) {
+    clearNvidiaKey();
+    console.log("[32m✓[0m Stored NVIDIA API key removed.");
+    return;
+  }
+  if (opts.show) {
+    const creds = readCredentials();
+    if (creds.nvidia_api_key) {
+      console.log(`NVIDIA key (stored): ${maskApiKey(creds.nvidia_api_key)}`);
+    } else if (process.env.NVIDIA_API_KEY || process.env.NVIDIA_NIM_API_KEY) {
+      const envKey = (process.env.NVIDIA_API_KEY ??
+        process.env.NVIDIA_NIM_API_KEY)!;
+      console.log(`NVIDIA key (env): ${maskApiKey(envKey)}`);
+    } else {
+      console.log(
+        "No NVIDIA key configured. Run `boardwright auth --provider nvidia` to set one, or export NVIDIA_API_KEY.",
+      );
+    }
+    return;
+  }
+
+  let key = opts.key;
+  if (!key) {
+    const rl = readline.createInterface({
+      input: process.stdin,
+      output: process.stdout,
+    });
+    key = await new Promise<string>((res) => {
+      rl.question(
+        "Paste your NVIDIA API key (nvapi-…): ",
+        (answer: string) => {
+          rl.close();
+          res(answer.trim());
+        },
+      );
+    });
+  }
+
+  if (!key) {
+    console.error("No key provided.");
+    process.exit(1);
+  }
+  if (!key.startsWith("nvapi-")) {
+    console.error("Error: NVIDIA API key must start with nvapi-");
+    process.exit(1);
+  }
+
+  writeCredentials({ nvidia_api_key: key });
+  console.log(
+    "[32m✓[0m NVIDIA API key stored at ~/.boardwright/credentials.json (mode 0600).",
+  );
+  console.log(
+    "  `boardwright serve --provider nvidia` will route the chat drawer through NVIDIA NIM (default model: z-ai/glm-5.1).",
+  );
 }
 
 async function runCodexAuth(opts: AuthOptions): Promise<void> {
@@ -105,7 +170,7 @@ async function runCodexAuth(opts: AuthOptions): Promise<void> {
 
   if (!isCodexCliInstalled()) {
     console.error(
-      "\u001b[31m\u2717\u001b[0m `codex` CLI not found on $PATH.\n" +
+      "[31m✗[0m `codex` CLI not found on $PATH.\n" +
         "  Install it first: npm install -g @openai/codex\n" +
         "  Then re-run: boardwright auth --provider codex",
     );
@@ -118,7 +183,7 @@ async function runCodexAuth(opts: AuthOptions): Promise<void> {
       console.error("`codex logout` exited with code " + code);
       process.exit(code);
     }
-    console.log("\u001b[32m\u2713\u001b[0m Codex credentials cleared.");
+    console.log("[32m✓[0m Codex credentials cleared.");
     return;
   }
 
@@ -132,7 +197,7 @@ async function runCodexAuth(opts: AuthOptions): Promise<void> {
   console.log("Opening browser to sign in with your ChatGPT subscription…");
   const code = await spawnCodexLogin();
   if (code !== 0) {
-    console.error(`\u001b[31m\u2717\u001b[0m \`codex login\` exited with code ${code}.`);
+    console.error(`[31m✗[0m \`codex login\` exited with code ${code}.`);
     process.exit(code);
   }
   const snap = readCodexAuth();
@@ -140,7 +205,7 @@ async function runCodexAuth(opts: AuthOptions): Promise<void> {
     const mode = snap.mode ?? "unknown";
     const detail = snap.detail ? ` (${snap.detail})` : "";
     console.log(
-      `\u001b[32m\u2713\u001b[0m Codex authenticated via ${mode}${detail}.`,
+      `[32m✓[0m Codex authenticated via ${mode}${detail}.`,
     );
     console.log(
       "  `boardwright serve --provider codex` will now use this subscription.",

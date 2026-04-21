@@ -19,6 +19,11 @@ interface SelectedElement {
   boardSize?: { w: number; h: number };
   tag?: string;
   id?: string | null;
+  // Source-location stamp from bw-runtime: "boards/foo.jsx:LINE:COL". When
+  // present, this is the *stable* identifier for the JSX — text can
+  // duplicate on the canvas, loc can't. The main-turn prompt surfaces it
+  // explicitly so the agent can jump straight to the right line.
+  loc?: string | null;
   classes?: string[];
   text?: string;
   rect?: { x: number; y: number; w: number; h: number };
@@ -111,6 +116,7 @@ function formatAttachedPrompt(userMessage: string, a: SelectedElement): string {
     const cls = a.classes && a.classes.length ? "." + a.classes.join(".") : "";
     lines.push(`Element:  <${a.tag}${id}${cls}>`);
   }
+  if (a.loc) lines.push(`Source:   ${a.loc}  (stable JSX location — jump straight here)`);
   if (a.text) lines.push(`Text:     "${a.text}"`);
   if (a.rect)
     lines.push(
@@ -125,10 +131,18 @@ function formatAttachedPrompt(userMessage: string, a: SelectedElement): string {
   }
   if (a.html) lines.push(`HTML:     ${a.html}`);
   lines.push("");
-  lines.push(
-    "Use this context to locate the matching JSX in the board's entry file " +
-      "(search by text content or structural shape), then apply the change below.",
-  );
+  if (a.loc) {
+    lines.push(
+      "Use the `Source` line above to jump to the exact JSX — it's a `file:line:col` stamp " +
+        "emitted by the canvas runtime, so you can Read the file and Edit the opening tag at that line directly. " +
+        "Don't search by text content unless the loc fails to resolve.",
+    );
+  } else {
+    lines.push(
+      "Use this context to locate the matching JSX in the board's entry file " +
+        "(search by text content or structural shape), then apply the change below.",
+    );
+  }
   lines.push("");
   lines.push("User request:");
   lines.push(userMessage);
@@ -138,6 +152,20 @@ function formatAttachedPrompt(userMessage: string, a: SelectedElement): string {
 export const MAIN_SYSTEM_APPEND =
   "You are embedded in a Boardwright canvas — a zero-build React/JSX design tool. " +
   "Be terse. Lead with the change, not the explanation.\n\n" +
+  "IDENTIFYING ELEMENTS: every rendered element carries a `data-bw-loc` source-location stamp " +
+  "(`file:line:col`) injected by the canvas runtime. When the user attaches an element, the prompt " +
+  "will include a `Source:` line — that's your target. Read the file and Edit the opening tag at that " +
+  "exact line instead of searching by text (text duplicates are common and the heuristic breaks there).\n\n" +
+  "FIGMA-LIKE MCP TOOLS: when the Boardwright MCP server is connected you also get " +
+  "`get_current_selection`, `patch_selected_style`, `patch_loc`, `align_selection`, " +
+  "`distribute_selection`, `set_layer_order`, `replace_text`, `insert_component`, `propose_change`, and `select_by_description`. " +
+  "Use `select_by_description` when the user names an element by appearance or role instead of picking it (e.g. 'make the red button bigger' when nothing is selected). " +
+  "Use `propose_change` for larger or subjective edits (multi-element restyles, copy rewrites, new component insertions) so the user " +
+  "can Apply/Discard from the canvas overlay. Prefer the direct tools over reading + " +
+  "Edit when the user refers to the CURRENT selection (\"this\", \"it\", \"the selected button\") — " +
+  "they hit the live selection cache directly, work atomically across multi-select, and can't " +
+  "misidentify duplicate-text elements. Fall back to Read + Edit only when the target isn't in the " +
+  "current selection or you need changes richer than a style delta.\n\n" +
   "Consult the agent skills that ship with this canvas — they are the authoritative " +
   "reference, not your training data:\n" +
   "  • `boardwright-system` — how the canvas works, the CLI, window.* globals, BOARD_CONTROLS, JSX well-formedness.\n" +

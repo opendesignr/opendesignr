@@ -11,4 +11,7 @@ export default defineConfig({
   sourcemap: true,
   shims: true,
   banner: { js: "#!/usr/bin/env node" },
+  // `openai` uses some CJS-dependent transitive packages; keep it external
+  // so Node's ESM loader resolves it at runtime.
+  external: ["openai"],
 });

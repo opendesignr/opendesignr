@@ -10,8 +10,28 @@ export interface CaptureOptions {
   scale: number;
 }
 
+export interface CatalogEntry {
+  loc: string | null;
+  tag: string;
+  text: string;
+  role: string | null;
+  rect: { x: number; y: number; w: number; h: number };
+  styles: {
+    color: string;
+    backgroundColor: string;
+    fontSize: string;
+    fontWeight: string;
+  };
+}
+
+export interface CatalogOptions {
+  serverUrl: string;
+  board: BoardConfig;
+}
+
 export interface Capturer {
   capture: (opts: CaptureOptions) => Promise<string>;
+  catalog: (opts: CatalogOptions) => Promise<CatalogEntry[]>;
   close: () => Promise<void>;
 }
 
@@ -64,9 +84,95 @@ export async function createCapturer(): Promise<Capturer> {
     return file;
   }
 
+  async function catalog(opts: CatalogOptions): Promise<CatalogEntry[]> {
+    const context = await browser.newContext({
+      viewport: { width: opts.board.width, height: opts.board.height },
+      deviceScaleFactor: 1,
+    });
+    const page: Page = await context.newPage();
+    const url = `${opts.serverUrl}/?board=${encodeURIComponent(opts.board.name)}&_render=1`;
+    await page.goto(url, { waitUntil: "load", timeout: 30_000 });
+    await page.waitForFunction(
+      () => {
+        const root = document.getElementById("root");
+        return !!root && root.childElementCount > 0;
+      },
+      null,
+      { timeout: 30_000 },
+    );
+    await page.evaluate(() => {
+      const root = document.getElementById("root");
+      if (root) root.style.transform = "none";
+      document.body.style.padding = "0";
+    });
+    await page.waitForTimeout(120);
+
+    const entries = await page.evaluate(() => {
+      const out: Array<{
+        loc: string | null;
+        tag: string;
+        text: string;
+        role: string | null;
+        rect: { x: number; y: number; w: number; h: number };
+        styles: {
+          color: string;
+          backgroundColor: string;
+          fontSize: string;
+          fontWeight: string;
+        };
+      }> = [];
+      const nodes = document.querySelectorAll("[data-bw-loc], #root *");
+      const seen = new Set<Element>();
+      nodes.forEach((el) => {
+        if (seen.has(el)) return;
+        seen.add(el);
+        const rect = el.getBoundingClientRect();
+        if (rect.width < 2 || rect.height < 2) return;
+        // Skip wholly off-screen or hidden nodes.
+        const cs = window.getComputedStyle(el);
+        if (cs.display === "none" || cs.visibility === "hidden" || cs.opacity === "0") return;
+        // Own text only (no descendant text) up to 200 chars, to keep
+        // entries focused on the element itself.
+        let ownText = "";
+        el.childNodes.forEach((n) => {
+          if (n.nodeType === 3) ownText += (n.textContent || "").trim() + " ";
+        });
+        ownText = ownText.trim().slice(0, 200);
+        // If the element has no own text but is small-ish, also include
+        // aggregated descendant text (helps identify cards/tiles).
+        let allText = "";
+        if (!ownText) {
+          allText = (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 200);
+        }
+        out.push({
+          loc: el.getAttribute("data-bw-loc"),
+          tag: el.tagName.toLowerCase(),
+          text: ownText || allText,
+          role: el.getAttribute("role"),
+          rect: {
+            x: Math.round(rect.left),
+            y: Math.round(rect.top),
+            w: Math.round(rect.width),
+            h: Math.round(rect.height),
+          },
+          styles: {
+            color: cs.color,
+            backgroundColor: cs.backgroundColor,
+            fontSize: cs.fontSize,
+            fontWeight: cs.fontWeight,
+          },
+        });
+      });
+      return out;
+    });
+
+    await context.close();
+    return entries;
+  }
+
   async function close(): Promise<void> {
     await browser.close();
   }
 
-  return { capture, close };
+  return { capture, catalog, close };
 }

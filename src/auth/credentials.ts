@@ -14,6 +14,7 @@ const CRED_FILE = resolve(CRED_DIR, "credentials.json");
 
 export interface Credentials {
   anthropic_api_key?: string;
+  nvidia_api_key?: string;
 }
 
 export function readCredentials(): Credentials {
@@ -27,12 +28,38 @@ export function readCredentials(): Credentials {
 
 export function writeCredentials(c: Credentials): void {
   mkdirSync(CRED_DIR, { recursive: true, mode: 0o700 });
-  writeFileSync(CRED_FILE, JSON.stringify(c, null, 2), { mode: 0o600 });
+  // Merge with existing so setting one key doesn't wipe the other provider's key.
+  const merged = { ...readCredentials(), ...c };
+  writeFileSync(CRED_FILE, JSON.stringify(merged, null, 2), { mode: 0o600 });
   chmodSync(CRED_FILE, 0o600);
 }
 
 export function clearCredentials(): void {
   if (existsSync(CRED_FILE)) unlinkSync(CRED_FILE);
+}
+
+export function clearAnthropicKey(): void {
+  const c = readCredentials();
+  delete c.anthropic_api_key;
+  if (Object.keys(c).length === 0) {
+    clearCredentials();
+  } else {
+    mkdirSync(CRED_DIR, { recursive: true, mode: 0o700 });
+    writeFileSync(CRED_FILE, JSON.stringify(c, null, 2), { mode: 0o600 });
+    chmodSync(CRED_FILE, 0o600);
+  }
+}
+
+export function clearNvidiaKey(): void {
+  const c = readCredentials();
+  delete c.nvidia_api_key;
+  if (Object.keys(c).length === 0) {
+    clearCredentials();
+  } else {
+    mkdirSync(CRED_DIR, { recursive: true, mode: 0o700 });
+    writeFileSync(CRED_FILE, JSON.stringify(c, null, 2), { mode: 0o600 });
+    chmodSync(CRED_FILE, 0o600);
+  }
 }
 
 /**
@@ -43,6 +70,17 @@ export function resolveApiKey(): string | null {
   const envKey = process.env.ANTHROPIC_API_KEY;
   if (envKey) return envKey;
   const stored = readCredentials().anthropic_api_key;
+  return stored ?? null;
+}
+
+/**
+ * Resolve the NVIDIA NIM API key from env or credentials file.
+ * Looks at NVIDIA_API_KEY (preferred) then NVIDIA_NIM_API_KEY.
+ */
+export function resolveNvidiaApiKey(): string | null {
+  const envKey = process.env.NVIDIA_API_KEY ?? process.env.NVIDIA_NIM_API_KEY;
+  if (envKey) return envKey;
+  const stored = readCredentials().nvidia_api_key;
   return stored ?? null;
 }
 

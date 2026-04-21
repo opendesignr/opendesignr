@@ -4,7 +4,7 @@ import chokidar from "chokidar";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { resolve, sep as pathSep } from "node:path";
 import { loadConfig, findBoard, type BoardwrightConfig } from "../config.js";
 import {
   syncTokens,
@@ -31,14 +31,45 @@ import {
 import { handleDesignApi } from "./design-api.js";
 import { DESIGN_UI_SCRIPT } from "./design-ui.js";
 import { UI_TOKENS_CSS, UI_FONT_HEAD } from "./ui-tokens.js";
-import { patchInlineStyle } from "./style-patch.js";
+import { patchInlineStyle, patchInlineStyleForKey } from "./style-patch.js";
+import { parseLoc } from "./loc-index.js";
+
+// Given an optional hint with a `loc` stamp, pick the source file the patch
+// should land in: if the loc's file is something other than the board entry
+// (typically `components/*.jsx` for elements rendered from a component), the
+// edit must go to THAT file, not the board's entry. Falls back to the board
+// entry whenever the loc is missing, malformed, or escapes the project root.
+function resolveLocTarget(
+  projectRoot: string,
+  boardEntryRel: string,
+  hint: { loc?: string } | undefined,
+): { abs: string; rel: string } {
+  const boardAbs = resolve(projectRoot, boardEntryRel);
+  if (hint?.loc) {
+    const parsed = parseLoc(hint.loc);
+    if (parsed && parsed.file) {
+      const candAbs = resolve(projectRoot, parsed.file);
+      const rootAbs = resolve(projectRoot);
+      // Path-traversal guard: candidate must stay inside the project.
+      if (candAbs === rootAbs || candAbs.startsWith(rootAbs + pathSep)) {
+        return { abs: candAbs, rel: parsed.file };
+      }
+    }
+  }
+  return { abs: boardAbs, rel: boardEntryRel };
+}
 import {
   duplicateElement,
+  insertElement,
+  moveElement,
   pasteElement,
   readElement,
   removeElement,
+  replaceElementText,
   wrapElement,
 } from "./source-ops.js";
+import type { MovePosition } from "./source-ops.js";
+import { BW_RUNTIME_SCRIPT } from "./bw-runtime.js";
 
 interface SseClient {
   id: number;
@@ -93,11 +124,20 @@ const RELOAD_SCRIPT = `
       for (var j = 0; j < scripts.length; j++) {
         var s = scripts[j];
         var src2 = s.getAttribute('src');
-        var isBabel = s.type === 'text/babel';
+        var isJsx = s.type === 'text/bw-jsx' || s.type === 'text/babel';
         var resp = await fetch(src2 + '?t=' + Date.now(), { cache: 'no-store' });
         if (!resp.ok) throw new Error('fetch ' + src2 + ' → ' + resp.status);
         var code = await resp.text();
-        if (isBabel && window.Babel) {
+        if (isJsx && window.__bw && window.__bw.transform) {
+          try {
+            code = window.__bw.transform(code, src2);
+          } catch (transformErr) {
+            console.warn('[boardwright] bw transform failed for ' + src2, transformErr);
+            throw transformErr;
+          }
+        } else if (isJsx && window.Babel) {
+          // Fallback when bw-runtime hasn't loaded (shouldn't happen, but
+          // don't crash soft-reload on a race).
           try {
             code = window.Babel.transform(code, { presets: ['react'] }).code;
           } catch (transformErr) {
@@ -272,6 +312,10 @@ export async function startDevServer(options: {
     noCacheJs(res);
     res.end(RELOAD_SCRIPT);
   });
+  app.use("/__boardwright/bw-runtime.js", (_req, res) => {
+    noCacheJs(res);
+    res.end(BW_RUNTIME_SCRIPT);
+  });
   app.use("/__boardwright/design-ui.js", (_req, res) => {
     res.setHeader("Content-Type", "application/javascript; charset=utf-8");
     res.setHeader("Cache-Control", "no-store");
@@ -394,15 +438,30 @@ export async function startDevServer(options: {
         req.on("end", () => resolve(s));
         req.on("error", reject);
       });
+      // Accept either legacy single-element shape or a batch of patches.
+      // Batch is used for multi-select edits so the whole selection is
+      // committed atomically (or rejected atomically) — one undo covers
+      // the whole thing, and the filesystem never holds a partial state.
+      interface Patch {
+        hint?: { text?: string; loc?: string };
+        styles?: Record<string, string>;
+        // When present, the server writes a per-key conditional spread into
+        // the style object so only the rendered copy matching this key is
+        // affected. Used for .map / iteration cases where a single JSX is
+        // rendered multiple times.
+        instanceKey?: string | number;
+      }
       const payload = JSON.parse(body) as {
         board?: string;
-        hint?: { text?: string };
+        hint?: { text?: string; loc?: string };
         styles?: Record<string, string>;
+        instanceKey?: string | number;
+        patches?: Patch[];
       };
-      if (!payload.board || !payload.styles) {
+      if (!payload.board) {
         res.statusCode = 400;
         res.setHeader("Content-Type", "application/json");
-        res.end(JSON.stringify({ ok: false, reason: "missing board or styles" }));
+        res.end(JSON.stringify({ ok: false, reason: "missing board" }));
         return;
       }
       const cfg = await loadConfig(cwd);
@@ -413,20 +472,104 @@ export async function startDevServer(options: {
         res.end(JSON.stringify({ ok: false, reason: `board "${payload.board}" not found` }));
         return;
       }
-      const entryAbs = resolve(cwd, board.entry);
-      const src = await readFile(entryAbs, "utf-8");
-      const result = patchInlineStyle(src, payload.hint ?? {}, payload.styles);
-      if (!result.changed) {
+
+      const patches: Patch[] = Array.isArray(payload.patches) && payload.patches.length > 0
+        ? payload.patches
+        : [{ hint: payload.hint, styles: payload.styles, instanceKey: payload.instanceKey }];
+      if (!patches.every((p) => p && p.styles)) {
+        res.statusCode = 400;
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ ok: false, reason: "every patch needs styles" }));
+        return;
+      }
+
+      // Each patch's loc may point at a different source file (e.g. the
+      // element rendered by a `<Button>` component lives in components/
+      // button.jsx, not boards/<name>.jsx). Group by target file first, read
+      // each file once, then apply that file's patches in reverse loc order
+      // so earlier offsets stay valid. The whole batch is atomic across files
+      // — one failure in any file aborts the write of all files.
+      function sortKey(p: Patch): number {
+        const loc = p.hint?.loc;
+        if (!loc) return -1;
+        const m = loc.match(/:(\d+):(\d+)$/);
+        if (!m) return -1;
+        return Number(m[1]) * 10000 + Number(m[2]);
+      }
+
+      interface FileGroup {
+        abs: string;
+        rel: string;
+        original: string;
+        current: string;
+        patches: Patch[];
+      }
+      const groups = new Map<string, FileGroup>();
+      for (const p of patches) {
+        const tgt = resolveLocTarget(cwd, board.entry, p.hint);
+        let g = groups.get(tgt.abs);
+        if (!g) {
+          const original = await readFile(tgt.abs, "utf-8");
+          g = { abs: tgt.abs, rel: tgt.rel, original, current: original, patches: [] };
+          groups.set(tgt.abs, g);
+        }
+        g.patches.push(p);
+      }
+
+      const applied: Array<{
+        ok: boolean;
+        reason?: string;
+        hint: Patch["hint"];
+        file: string;
+      }> = [];
+      for (const g of groups.values()) {
+        const sorted = [...g.patches].sort((a, b) => sortKey(b) - sortKey(a));
+        for (const p of sorted) {
+          const result = p.instanceKey !== undefined && p.instanceKey !== null && p.instanceKey !== ""
+            ? patchInlineStyleForKey(g.current, p.hint ?? {}, p.styles ?? {}, p.instanceKey)
+            : patchInlineStyle(g.current, p.hint ?? {}, p.styles ?? {});
+          applied.push({
+            ok: result.changed,
+            reason: result.reason,
+            hint: p.hint,
+            file: g.rel,
+          });
+          if (!result.changed) {
+            // Atomic: any failure aborts the whole cross-file batch.
+            res.statusCode = 200;
+            res.setHeader("Content-Type", "application/json");
+            res.end(JSON.stringify({
+              ok: false,
+              reason: result.reason ?? "no change",
+              file: g.rel,
+              applied,
+            }));
+            return;
+          }
+          g.current = result.patched;
+        }
+      }
+
+      // Gather groups that actually changed.
+      const toWrite = [...groups.values()].filter((g) => g.current !== g.original);
+      if (toWrite.length === 0) {
         res.statusCode = 200;
         res.setHeader("Content-Type", "application/json");
-        res.end(JSON.stringify({ ok: false, reason: result.reason ?? "no change" }));
+        res.end(JSON.stringify({ ok: false, reason: "no effective change" }));
         return;
       }
       const { writeFile } = await import("node:fs/promises");
-      await writeFile(entryAbs, result.patched, "utf-8");
+      for (const g of toWrite) {
+        await writeFile(g.abs, g.current, "utf-8");
+      }
       res.statusCode = 200;
       res.setHeader("Content-Type", "application/json");
-      res.end(JSON.stringify({ ok: true, file: board.entry }));
+      res.end(JSON.stringify({
+        ok: true,
+        files: toWrite.map((g) => g.rel),
+        file: toWrite[0].rel,
+        count: patches.length,
+      }));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       res.statusCode = 500;
@@ -450,8 +593,11 @@ export async function startDevServer(options: {
       });
       const payload = JSON.parse(body) as {
         board?: string;
-        op?: "remove" | "duplicate" | "read" | "paste" | "wrap";
-        hint?: { text?: string };
+        op?: "remove" | "duplicate" | "read" | "paste" | "wrap" | "move" | "replace-text" | "insert";
+        hint?: { text?: string; loc?: string };
+        destHint?: { text?: string; loc?: string };
+        position?: MovePosition;
+        text?: string;
         snippet?: string;
         wrapperName?: string;
       };
@@ -469,9 +615,33 @@ export async function startDevServer(options: {
         res.end(JSON.stringify({ ok: false, reason: `board "${payload.board}" not found` }));
         return;
       }
-      const entryAbs = resolve(cwd, board.entry);
-      const src = await readFile(entryAbs, "utf-8");
+      // For element-identified ops, route to the file the loc points at —
+      // an element rendered by a component lives in components/*.jsx, not
+      // the board entry. `move`/`insert` target a destination element; when
+      // source and destination are in different files the op can't work,
+      // so we require them in the same file and refuse otherwise.
       const hint = payload.hint ?? {};
+      const srcTarget = resolveLocTarget(cwd, board.entry, hint);
+      let destTarget: { abs: string; rel: string } | null = null;
+      if (payload.destHint) {
+        destTarget = resolveLocTarget(cwd, board.entry, payload.destHint);
+        if (
+          (payload.op === "move" || payload.op === "insert") &&
+          destTarget.abs !== srcTarget.abs &&
+          payload.destHint.loc
+        ) {
+          res.setHeader("Content-Type", "application/json");
+          res.statusCode = 400;
+          res.end(
+            JSON.stringify({
+              ok: false,
+              reason: `cross-file ${payload.op} not supported (src ${srcTarget.rel} → dest ${destTarget.rel})`,
+            }),
+          );
+          return;
+        }
+      }
+      const src = await readFile(srcTarget.abs, "utf-8");
 
       res.setHeader("Content-Type", "application/json");
       if (payload.op === "read") {
@@ -486,7 +656,33 @@ export async function startDevServer(options: {
       else if (payload.op === "duplicate") result = duplicateElement(src, hint);
       else if (payload.op === "paste") result = pasteElement(src, hint, payload.snippet ?? "");
       else if (payload.op === "wrap") result = wrapElement(src, hint, payload.wrapperName ?? "Box");
-      else {
+      else if (payload.op === "move") {
+        if (!payload.destHint || !payload.position) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ ok: false, reason: "move requires destHint and position" }));
+          return;
+        }
+        result = moveElement(src, hint, payload.destHint, payload.position);
+      } else if (payload.op === "replace-text") {
+        if (typeof payload.text !== "string") {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ ok: false, reason: "replace-text requires text" }));
+          return;
+        }
+        result = replaceElementText(src, hint, payload.text);
+      } else if (payload.op === "insert") {
+        if (!payload.destHint || !payload.position) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ ok: false, reason: "insert requires destHint and position" }));
+          return;
+        }
+        if (typeof payload.snippet !== "string" || payload.snippet.trim().length === 0) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ ok: false, reason: "insert requires snippet" }));
+          return;
+        }
+        result = insertElement(src, payload.destHint, payload.position, payload.snippet);
+      } else {
         res.statusCode = 400;
         res.end(JSON.stringify({ ok: false, reason: `unknown op "${payload.op}"` }));
         return;
@@ -498,9 +694,9 @@ export async function startDevServer(options: {
         return;
       }
       const { writeFile } = await import("node:fs/promises");
-      await writeFile(entryAbs, result.patched, "utf-8");
+      await writeFile(srcTarget.abs, result.patched, "utf-8");
       res.statusCode = 200;
-      res.end(JSON.stringify({ ok: true, file: board.entry }));
+      res.end(JSON.stringify({ ok: true, file: srcTarget.rel }));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       res.statusCode = 500;
@@ -508,6 +704,292 @@ export async function startDevServer(options: {
       res.end(JSON.stringify({ ok: false, reason: msg }));
     }
   });
+
+  // --- Selection cache ------------------------------------------------
+  // The overview POSTs its current selection here whenever the user picks
+  // a different element; the MCP "get_current_selection" tool GETs it so
+  // the AI can act on the same thing the user is looking at without any
+  // explicit "which element" back-and-forth.
+  //
+  // No WebSocket: a single-writer / many-reader cache is enough for
+  // phase A. Last-write-wins; `ts` lets the reader judge staleness.
+  interface CurrentSelection {
+    ts: number;
+    board: string | null;
+    items: Array<{
+      loc?: string | null;
+      text?: string | null;
+      tag?: string | null;
+      rect?: { x: number; y: number; w: number; h: number } | null;
+      styles?: Record<string, string> | null;
+    }>;
+    // Kept in case we later want to tag shared-context messages with a
+    // stable ID (e.g. AI proposal overlay referring to a prior selection).
+    pickId?: string;
+  }
+  let currentSelection: CurrentSelection = {
+    ts: 0,
+    board: null,
+    items: [],
+  };
+
+  // AI proposal queue. Populated by the MCP `propose_change` tool; consumed
+  // by the overview's polling endpoint, which shows an Apply/Discard overlay
+  // to the user. Proposals carry the same payload shape as a direct source
+  // mutation so Apply can route through the normal patch/source-op paths.
+  interface Proposal {
+    id: string;
+    createdAt: number;
+    resolvedAt?: number;
+    status: "pending" | "applied" | "discarded";
+    rationale?: string;
+    target:
+      | { kind: "selection" }
+      | { kind: "loc"; board: string; loc: string }
+      | { kind: "text"; board: string; text: string };
+    change:
+      | { kind: "patch-style"; styles: Record<string, string> }
+      | { kind: "replace-text"; newText: string }
+      | {
+          kind: "insert";
+          position: "before" | "after" | "child-start" | "child-end";
+          snippet: string;
+        }
+      | { kind: "remove" };
+    applyError?: string;
+  }
+  const proposals: Proposal[] = [];
+  let proposalSeq = 0;
+  function mkProposalId(): string {
+    proposalSeq += 1;
+    return `p${Date.now().toString(36)}${proposalSeq}`;
+  }
+
+  app.use("/__boardwright/selection", async (req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    res.setHeader("Cache-Control", "no-store");
+    if (req.method === "GET") {
+      res.statusCode = 200;
+      res.end(JSON.stringify(currentSelection));
+      return;
+    }
+    if (req.method === "POST") {
+      try {
+        const body = await new Promise<string>((resolveP, reject) => {
+          let s = "";
+          req.on("data", (c) => (s += c));
+          req.on("end", () => resolveP(s));
+          req.on("error", reject);
+        });
+        const payload = JSON.parse(body || "{}") as Partial<CurrentSelection>;
+        currentSelection = {
+          ts: Date.now(),
+          board: typeof payload.board === "string" ? payload.board : null,
+          items: Array.isArray(payload.items) ? payload.items : [],
+          pickId: typeof payload.pickId === "string" ? payload.pickId : undefined,
+        };
+        res.statusCode = 200;
+        res.end(JSON.stringify({ ok: true }));
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        res.statusCode = 400;
+        res.end(JSON.stringify({ ok: false, reason: msg }));
+      }
+      return;
+    }
+    res.statusCode = 405;
+    res.end(JSON.stringify({ ok: false, reason: "method not allowed" }));
+  });
+
+  // AI proposals — read, create, apply, discard.
+  // GET  /__boardwright/proposals         → list pending proposals
+  // POST /__boardwright/proposals         → create (used by MCP propose_change)
+  // POST /__boardwright/proposals/:id/apply   → apply and mark resolved
+  // POST /__boardwright/proposals/:id/discard → drop without applying
+  async function handleProposals(
+    req: IncomingMessage,
+    res: ServerResponse,
+  ): Promise<void> {
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
+    // connect strips the mount prefix ("/__boardwright/proposals") from
+    // req.url, so what remains is "" | "/" | "/:id" | "/:id/:action".
+    const urlPath = (req.url || "").split("?")[0];
+    const parts = urlPath.split("/").filter(Boolean);
+    const maybeId = parts[0];
+    const maybeAction = parts[1];
+
+    if (!maybeId) {
+      if (req.method === "GET") {
+        res.statusCode = 200;
+        res.end(
+          JSON.stringify({
+            proposals: proposals.filter((p) => p.status === "pending"),
+          }),
+        );
+        return;
+      }
+      if (req.method === "POST") {
+        try {
+          const body = await new Promise<string>((resolveP, reject) => {
+            let s = "";
+            req.on("data", (c) => (s += c));
+            req.on("end", () => resolveP(s));
+            req.on("error", reject);
+          });
+          const payload = JSON.parse(body || "{}") as Partial<Proposal>;
+          if (!payload.target || typeof payload.target !== "object") {
+            res.statusCode = 400;
+            res.end(JSON.stringify({ ok: false, reason: "missing target" }));
+            return;
+          }
+          if (!payload.change || typeof payload.change !== "object") {
+            res.statusCode = 400;
+            res.end(JSON.stringify({ ok: false, reason: "missing change" }));
+            return;
+          }
+          const p: Proposal = {
+            id: mkProposalId(),
+            createdAt: Date.now(),
+            status: "pending",
+            rationale: typeof payload.rationale === "string" ? payload.rationale : undefined,
+            target: payload.target as Proposal["target"],
+            change: payload.change as Proposal["change"],
+          };
+          proposals.push(p);
+          // Prune resolved ones older than 10 minutes to keep the array small.
+          const cutoff = Date.now() - 10 * 60_000;
+          for (let i = proposals.length - 1; i >= 0; i--) {
+            const q = proposals[i];
+            if (q.status !== "pending" && (q.resolvedAt ?? 0) < cutoff) {
+              proposals.splice(i, 1);
+            }
+          }
+          res.statusCode = 200;
+          res.end(JSON.stringify({ ok: true, proposal: p }));
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          res.statusCode = 400;
+          res.end(JSON.stringify({ ok: false, reason: msg }));
+        }
+        return;
+      }
+      res.statusCode = 405;
+      res.end(JSON.stringify({ ok: false, reason: "method not allowed" }));
+      return;
+    }
+
+    // With an id.
+    const p = proposals.find((x) => x.id === maybeId);
+    if (!p) {
+      res.statusCode = 404;
+      res.end(JSON.stringify({ ok: false, reason: "proposal not found" }));
+      return;
+    }
+    if (!maybeAction) {
+      if (req.method === "GET") {
+        res.statusCode = 200;
+        res.end(JSON.stringify({ proposal: p }));
+        return;
+      }
+    }
+    if (req.method === "POST" && (maybeAction === "apply" || maybeAction === "discard")) {
+      if (p.status !== "pending") {
+        res.statusCode = 409;
+        res.end(
+          JSON.stringify({
+            ok: false,
+            reason: `already ${p.status}`,
+            proposal: p,
+          }),
+        );
+        return;
+      }
+      if (maybeAction === "discard") {
+        p.status = "discarded";
+        p.resolvedAt = Date.now();
+        res.statusCode = 200;
+        res.end(JSON.stringify({ ok: true, proposal: p }));
+        return;
+      }
+      // apply — resolve target → board entry → run the same source mutation
+      // primitives the /__boardwright/source-op + /__boardwright/patch-style
+      // endpoints already use, so Apply rides the exact same code path as
+      // the user-driven equivalent.
+      try {
+        let effectiveBoard: string | null = null;
+        const effectiveHint: { loc?: string; text?: string } = {};
+        if (p.target.kind === "selection") {
+          if (!currentSelection.board || currentSelection.items.length === 0) {
+            throw new Error(
+              "selection target has no live selection in the overview",
+            );
+          }
+          effectiveBoard = currentSelection.board;
+          const first = currentSelection.items[0];
+          if (first.loc) effectiveHint.loc = first.loc;
+          else if (first.text) effectiveHint.text = first.text;
+        } else if (p.target.kind === "loc") {
+          effectiveBoard = p.target.board;
+          effectiveHint.loc = p.target.loc;
+        } else if (p.target.kind === "text") {
+          effectiveBoard = p.target.board;
+          effectiveHint.text = p.target.text;
+        }
+        if (!effectiveBoard) throw new Error("could not resolve board from target");
+
+        const cfg2 = await loadConfig(cwd);
+        const board2 = findBoard(cfg2, effectiveBoard);
+        if (!board2) throw new Error(`board "${effectiveBoard}" not found`);
+        const target2 = resolveLocTarget(cwd, board2.entry, effectiveHint);
+        const entryAbs2 = target2.abs;
+        const src = await readFile(entryAbs2, "utf-8");
+
+        let nextSrc = src;
+        let changed = false;
+        let reason: string | undefined;
+        if (p.change.kind === "patch-style") {
+          const pr = patchInlineStyle(src, effectiveHint, p.change.styles);
+          nextSrc = pr.patched;
+          changed = pr.changed;
+          reason = pr.reason;
+        } else if (p.change.kind === "replace-text") {
+          const pr = replaceElementText(src, effectiveHint, p.change.newText);
+          nextSrc = pr.patched;
+          changed = pr.changed;
+          reason = pr.reason;
+        } else if (p.change.kind === "insert") {
+          const pr = insertElement(src, effectiveHint, p.change.position, p.change.snippet);
+          nextSrc = pr.patched;
+          changed = pr.changed;
+          reason = pr.reason;
+        } else if (p.change.kind === "remove") {
+          const pr = removeElement(src, effectiveHint);
+          nextSrc = pr.patched;
+          changed = pr.changed;
+          reason = pr.reason;
+        }
+        if (changed) {
+          const { writeFile } = await import("node:fs/promises");
+          await writeFile(entryAbs2, nextSrc, "utf-8");
+        }
+        if (!changed && reason) throw new Error(reason);
+        p.status = "applied";
+        p.resolvedAt = Date.now();
+        res.statusCode = 200;
+        res.end(JSON.stringify({ ok: true, proposal: p, changed }));
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        p.applyError = msg;
+        res.statusCode = 400;
+        res.end(JSON.stringify({ ok: false, reason: msg, proposal: p }));
+      }
+      return;
+    }
+    res.statusCode = 405;
+    res.end(JSON.stringify({ ok: false, reason: "method not allowed" }));
+  }
+  app.use("/__boardwright/proposals", handleProposals);
 
   app.use("/api/import", async (req, res) => {
     if (req.method !== "POST") {
@@ -575,6 +1057,157 @@ export async function startDevServer(options: {
     res.setHeader("Content-Type", "application/json; charset=utf-8");
     res.setHeader("Cache-Control", "no-store");
     res.end(JSON.stringify({ boards: cfg.boards }));
+  });
+
+  // Live tokens editor backend. GET returns the raw tokens.json shape; POST
+  // validates + writes it back. The chokidar watcher already picks up the
+  // file change and calls syncTokens() → tokens.js → soft reload, so the
+  // canvas refreshes automatically. No explicit reload needed here.
+  app.use("/__boardwright/tokens-source.json", async (req, res) => {
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
+    const { mkdir, writeFile } = await import("node:fs/promises");
+    const file = resolve(cwd, TOKENS_SOURCE_REL);
+    if (req.method === "GET") {
+      try {
+        if (!existsSync(file)) {
+          res.end(JSON.stringify({ tokens: {}, exists: false }));
+          return;
+        }
+        const raw = await readFile(file, "utf-8");
+        const parsed = JSON.parse(raw);
+        res.end(JSON.stringify({ tokens: parsed, exists: true }));
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        res.statusCode = 500;
+        res.end(JSON.stringify({ ok: false, reason: msg }));
+      }
+      return;
+    }
+    if (req.method === "POST") {
+      try {
+        const body = await new Promise<string>((resolveP, reject) => {
+          let s = "";
+          req.on("data", (c) => (s += c));
+          req.on("end", () => resolveP(s));
+          req.on("error", reject);
+        });
+        const payload = JSON.parse(body || "{}") as { tokens?: unknown };
+        if (!payload.tokens || typeof payload.tokens !== "object") {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ ok: false, reason: "missing 'tokens' object" }));
+          return;
+        }
+        const serialized = JSON.stringify(payload.tokens, null, 2);
+        await mkdir(resolve(cwd, "tokens"), { recursive: true });
+        await writeFile(file, serialized + "\n", "utf-8");
+        res.statusCode = 200;
+        res.end(JSON.stringify({ ok: true }));
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        res.statusCode = 400;
+        res.end(JSON.stringify({ ok: false, reason: msg }));
+      }
+      return;
+    }
+    res.statusCode = 405;
+    res.end(JSON.stringify({ ok: false, reason: "method not allowed" }));
+  });
+
+  // Persistent canvas guides. Stored at .boardwright/guides.json in the user's
+  // project. GET returns the array, POST replaces it. Guides live in overview
+  // world-coords (canvas space across all boards) — one global set, not per
+  // board, matching Figma's "canvas guide" semantic.
+  app.use("/__boardwright/guides.json", async (req, res) => {
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
+    const { mkdir, writeFile } = await import("node:fs/promises");
+    const file = resolve(cwd, ".boardwright/guides.json");
+    if (req.method === "GET") {
+      try {
+        const raw = await readFile(file, "utf-8");
+        const parsed = JSON.parse(raw);
+        const guides = Array.isArray(parsed?.guides) ? parsed.guides : [];
+        res.end(JSON.stringify({ guides }));
+      } catch {
+        res.end(JSON.stringify({ guides: [] }));
+      }
+      return;
+    }
+    if (req.method === "POST") {
+      try {
+        const body = await new Promise<string>((resolveP, reject) => {
+          let s = "";
+          req.on("data", (c) => (s += c));
+          req.on("end", () => resolveP(s));
+          req.on("error", reject);
+        });
+        const payload = JSON.parse(body || "{}") as { guides?: unknown };
+        const raw = Array.isArray(payload.guides) ? payload.guides : [];
+        const cleaned: Array<{ axis: "x" | "y"; at: number }> = [];
+        for (const g of raw) {
+          if (!g || typeof g !== "object") continue;
+          const gg = g as { axis?: unknown; at?: unknown };
+          const axis = gg.axis === "x" || gg.axis === "y" ? gg.axis : null;
+          const at = typeof gg.at === "number" && Number.isFinite(gg.at) ? gg.at : null;
+          if (axis && at !== null) cleaned.push({ axis, at: Math.round(at) });
+        }
+        await mkdir(resolve(cwd, ".boardwright"), { recursive: true });
+        await writeFile(file, JSON.stringify({ guides: cleaned }, null, 2), "utf-8");
+        res.statusCode = 200;
+        res.end(JSON.stringify({ ok: true, guides: cleaned }));
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        res.statusCode = 400;
+        res.end(JSON.stringify({ ok: false, reason: msg }));
+      }
+      return;
+    }
+    res.statusCode = 405;
+    res.end(JSON.stringify({ ok: false, reason: "method not allowed" }));
+  });
+
+  // Lightweight component catalog for the overview's Components panel. Scans
+  // `components/*.jsx`, pulls the first exported component name, and hands
+  // back an insert-ready `<Name />` snippet. The Components panel drops this
+  // into the current selection via /__boardwright/source-op op:"insert".
+  // Zero AST parsing — regex on the text is enough for the convention these
+  // files follow (one default export or `export function ComponentName`).
+  app.use("/__boardwright/components.json", async (_req, res) => {
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const { readdir } = await import("node:fs/promises");
+      const compDir = resolve(cwd, "components");
+      let entries: string[] = [];
+      try {
+        entries = (await readdir(compDir)).filter((n) => n.endsWith(".jsx"));
+      } catch (_) {
+        res.end(JSON.stringify({ components: [] }));
+        return;
+      }
+      const out: Array<{ name: string; file: string; snippet: string }> = [];
+      for (const entry of entries) {
+        const abs = resolve(compDir, entry);
+        const src = await readFile(abs, "utf-8");
+        let name: string | null = null;
+        const m1 = src.match(/export\s+(?:default\s+)?function\s+([A-Z][A-Za-z0-9_]*)/);
+        const m2 = src.match(/function\s+([A-Z][A-Za-z0-9_]*)\s*\(/);
+        const m3 = src.match(/window\.([A-Z][A-Za-z0-9_]*)\s*=/);
+        name = (m1 && m1[1]) || (m3 && m3[1]) || (m2 && m2[1]) || null;
+        if (!name) continue;
+        out.push({
+          name,
+          file: `components/${entry}`,
+          snippet: `<${name} />`,
+        });
+      }
+      res.end(JSON.stringify({ components: out }));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      res.statusCode = 500;
+      res.end(JSON.stringify({ components: [], error: msg }));
+    }
   });
 
   app.use("/api/export", async (req, res) => {
@@ -881,6 +1514,20 @@ function renderCanvasHtml(
   bpLabel: string | null,
   isRender: boolean = false,
 ): string {
+  // Backward-compat for canvases scaffolded before bw-runtime existed:
+  // rewrite legacy `type="text/babel"` script tags to `type="text/bw-jsx"`
+  // and ensure the runtime script is loaded. Fresh templates already have
+  // these; this keeps pre-existing user canvases working without a re-init.
+  template = template.replace(
+    /type=(["'])text\/babel\1/g,
+    'type="text/bw-jsx"',
+  );
+  if (template.indexOf("/__boardwright/bw-runtime.js") === -1) {
+    template = template.replace(
+      /(<script[^>]*@babel\/standalone[^>]*><\/script>)/,
+      '$1\n    <script src="/__boardwright/bw-runtime.js"></script>',
+    );
+  }
   const board = findBoard(cfg, boardName) ?? cfg.boards[0];
   if (!board) {
     return template.replace(
@@ -915,7 +1562,7 @@ function renderCanvasHtml(
     window.BW_BREAKPOINT = ${JSON.stringify(activeLabel)};
     window.useBreakpoint = function(){ return window.BW_BREAKPOINT; };
   })();</script>`;
-  const boardTag = `<script type="text/babel" data-type="module" data-board="${escapeAttr(
+  const boardTag = `<script type="text/bw-jsx" data-board="${escapeAttr(
     board.name,
   )}" src="${escapeAttr(board.entry)}"></script>`;
   const bpMeta = activeLabel !== "base"
@@ -926,6 +1573,7 @@ function renderCanvasHtml(
     `<meta name="boardwright:board" content="${escapeAttr(
       board.name,
     )}" data-width="${effectiveWidth}" data-height="${effectiveHeight}" />` +
+    `<meta name="boardwright:entry" content="${escapeAttr(board.entry)}" />` +
     bpMeta;
   // Render mode (Playwright screenshots, PDF, IR capture) — skip all
   // Boardwright overlays (chat drawer button, asset uploader, HUD, reload

@@ -40,8 +40,10 @@
     "chokidar": "^4.0.3",
     "commander": "^12.1.0",
     "connect": "^3.7.0",
+    "openai": "^6.34.0",
     "playwright": "^1.49.0",
-    "serve-static": "^1.16.2"
+    "serve-static": "^1.16.2",
+    "zod": "^4.3.6"
   },
   "devDependencies": {
     "@types/archiver": "^7.0.0",
