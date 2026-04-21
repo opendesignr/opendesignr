@@ -8,7 +8,10 @@
 // - Conservative: if the hint can't be resolved, refuse to patch.
 // - CSS camelCase property names are emitted as-is (React's JSX style spec).
 
-import { parseLoc, findOpeningLtByLoc } from "./loc-index.js";
+import {
+  findOpeningTagEnd,
+  findOpenStartByHint,
+} from "../source/jsx-scanner.js";
 
 export interface PatchResult {
   patched: string;
@@ -21,34 +24,10 @@ export interface PatchHint {
   loc?: string; // "boards/foo.jsx:LINE:COL" — preferred when available
 }
 
-function escapeRegex(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 function quoteValue(v: string): string {
   // Prefer unquoted numbers when possible, otherwise a JS string literal.
   if (/^-?\d+(?:\.\d+)?$/.test(v)) return v;
   return "'" + v.replace(/\\/g, "\\\\").replace(/'/g, "\\'") + "'";
-}
-
-function findOpeningTagEnd(src: string, openIdx: number): number {
-  let depth = 0;
-  let inStr: string | null = null;
-  let esc = false;
-  for (let i = openIdx + 1; i < src.length; i++) {
-    const c = src[i]!;
-    if (esc) { esc = false; continue; }
-    if (inStr) {
-      if (c === "\\") { esc = true; continue; }
-      if (c === inStr) inStr = null;
-      continue;
-    }
-    if (c === '"' || c === "'" || c === "`") { inStr = c; continue; }
-    if (c === "{") { depth++; continue; }
-    if (c === "}") { depth--; continue; }
-    if (c === ">" && depth === 0) return i;
-  }
-  return -1;
 }
 
 // Split the contents of a style={{ ... }} object literal into top-level
@@ -181,44 +160,6 @@ function mergeStyleInTag(
   return openTag + styleAttr;
 }
 
-function findOpenIdxByText(
-  src: string,
-  text: string,
-): { openIdx: number; reason?: string } {
-  const needle = text.trim();
-  if (needle.length < 2) {
-    return {
-      openIdx: -1,
-      reason: "element has no distinctive text — can't locate it in JSX",
-    };
-  }
-  const pattern = escapeRegex(needle).replace(/\s+/g, "\\s+");
-  const re = new RegExp(pattern, "g");
-  const matches = [...src.matchAll(re)];
-  if (matches.length === 0) {
-    return {
-      openIdx: -1,
-      reason: `text "${needle.slice(0, 40)}" not found in source`,
-    };
-  }
-  if (matches.length > 1) {
-    return {
-      openIdx: -1,
-      reason: `text "${needle.slice(0, 40)}" appears ${matches.length}× — can't disambiguate`,
-    };
-  }
-  const textIdx = matches[0]!.index!;
-  for (let i = textIdx - 1; i >= 0; i--) {
-    if (src[i] !== "<") continue;
-    const next = src[i + 1];
-    if (!next) continue;
-    if (next === "/" || next === "!" || next === ">") continue;
-    if (!/[A-Za-z]/.test(next)) continue;
-    return { openIdx: i };
-  }
-  return { openIdx: -1, reason: "could not locate opening JSX tag" };
-}
-
 // Extract the expression inside `key={...}` from a JSX opening tag. Balances
 // nested braces so values like `key={`${p.n}-${i}`}` work. Returns null when
 // the tag has no key prop (e.g. static JSX outside an iteration) — in that
@@ -333,27 +274,11 @@ export function patchInlineStyleForKey(
   if (Object.keys(styles).length === 0) {
     return { patched: src, changed: false, reason: "no style changes" };
   }
-  let openIdx = -1;
-  let reason: string | undefined;
-  if (hint.loc) {
-    const parsed = parseLoc(hint.loc);
-    if (parsed) {
-      openIdx = findOpeningLtByLoc(src, parsed);
-      if (openIdx === -1) reason = `loc ${hint.loc} did not resolve`;
-    } else {
-      reason = `invalid loc "${hint.loc}"`;
-    }
+  const found = findOpenStartByHint(src, hint);
+  if (found.openStart === -1) {
+    return { patched: src, changed: false, reason: found.reason };
   }
-  if (openIdx === -1 && hint.text) {
-    const res = findOpenIdxByText(src, hint.text);
-    if (res.openIdx === -1) {
-      return { patched: src, changed: false, reason: res.reason ?? reason };
-    }
-    openIdx = res.openIdx;
-  }
-  if (openIdx === -1) {
-    return { patched: src, changed: false, reason: reason ?? "no loc or text hint" };
-  }
+  const openIdx = found.openStart;
   const tagEnd = findOpeningTagEnd(src, openIdx);
   if (tagEnd === -1) {
     return { patched: src, changed: false, reason: "malformed opening tag" };
@@ -387,31 +312,11 @@ export function patchInlineStyle(
   // Prefer loc-based lookup (data-bw-loc stamp). If the loc doesn't resolve
   // (e.g. file was edited since the canvas rendered), fall through to the
   // text-hint heuristic.
-  let openIdx = -1;
-  let reason: string | undefined;
-  if (hint.loc) {
-    const parsed = parseLoc(hint.loc);
-    if (parsed) {
-      openIdx = findOpeningLtByLoc(src, parsed);
-      if (openIdx === -1) reason = `loc ${hint.loc} did not resolve`;
-    } else {
-      reason = `invalid loc "${hint.loc}"`;
-    }
+  const found = findOpenStartByHint(src, hint);
+  if (found.openStart === -1) {
+    return { patched: src, changed: false, reason: found.reason };
   }
-  if (openIdx === -1) {
-    if (!hint.text) {
-      return {
-        patched: src,
-        changed: false,
-        reason: reason ?? "no loc or text hint to locate element",
-      };
-    }
-    const res = findOpenIdxByText(src, hint.text);
-    if (res.openIdx === -1) {
-      return { patched: src, changed: false, reason: res.reason ?? reason };
-    }
-    openIdx = res.openIdx;
-  }
+  const openIdx = found.openStart;
 
   const tagEnd = findOpeningTagEnd(src, openIdx);
   if (tagEnd === -1) {

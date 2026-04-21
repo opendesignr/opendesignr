@@ -1,5 +1,11 @@
 import { relative } from "node:path";
-import { runExport, type ExportFormat } from "../export/pipeline.js";
+import { runExport } from "../export/pipeline.js";
+import {
+  parseExportFormats,
+  parseFigmaMode,
+  parseReactStyle,
+  parseResponsiveMode,
+} from "../export/options.js";
 
 export interface ExportCommandOptions {
   board?: string;
@@ -15,63 +21,13 @@ export interface ExportCommandOptions {
   open?: boolean;
 }
 
-const ALL_FORMATS: ExportFormat[] = [
-  "zip",
-  "agent",
-  "html",
-  "react",
-  "figma",
-  "vite",
-  "next",
-  "png",
-  "jpeg",
-  "pdf",
-];
-
-function parseFormats(raw: string[]): ExportFormat[] {
-  if (raw.length === 0) return ["zip"];
-  const flat = raw.flatMap((s) => s.split(",")).map((s) => s.trim()).filter(Boolean);
-  if (flat.includes("all")) return [...ALL_FORMATS];
-  const out: ExportFormat[] = [];
-  for (const f of flat) {
-    if (!ALL_FORMATS.includes(f as ExportFormat)) {
-      throw new Error(
-        `unknown format "${f}". Valid: ${ALL_FORMATS.join(", ")}, or "all".`,
-      );
-    }
-    if (!out.includes(f as ExportFormat)) out.push(f as ExportFormat);
-  }
-  return out;
-}
-
 export async function runExportCommand(
   opts: ExportCommandOptions,
 ): Promise<void> {
-  const formats = parseFormats(opts.formats);
-
-  const reactStyle = opts.reactStyle as
-    | "css-modules"
-    | "tailwind"
-    | "styled"
-    | "inline"
-    | undefined;
-  if (reactStyle && !["css-modules", "tailwind", "styled", "inline"].includes(reactStyle)) {
-    throw new Error(
-      `invalid --react-style "${reactStyle}". Valid: css-modules, tailwind, styled, inline.`,
-    );
-  }
-  const figmaMode = opts.figmaMode as "plugin-json" | "svg-fallback" | undefined;
-  if (figmaMode && !["plugin-json", "svg-fallback"].includes(figmaMode)) {
-    throw new Error(
-      `invalid --figma-mode "${figmaMode}". Valid: plugin-json, svg-fallback.`,
-    );
-  }
-  const responsive = opts.responsive as "off" | "scale" | "breakpoints" | undefined;
-  if (responsive && !["off", "scale", "breakpoints"].includes(responsive)) {
-    throw new Error(
-      `invalid --responsive "${responsive}". Valid: off, scale, breakpoints.`,
-    );
-  }
+  const formats = parseExportFormats(opts.formats);
+  const reactStyle = parseReactStyle(opts.reactStyle);
+  const figmaMode = parseFigmaMode(opts.figmaMode);
+  const responsive = parseResponsiveMode(opts.responsive);
 
   const results = await runExport({
     board: opts.board,

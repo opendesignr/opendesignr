@@ -1,0 +1,291 @@
+export const CHAT_SHELL_SCRIPT = String.raw`
+(function () {
+  if (window.self !== window.top) return;
+
+  var state = {
+    open: false,
+    sending: false,
+    sessionId: null,  // Claude Code session id — pass as resume on each turn
+    attachment: null, // { board, tag, text, rect, styles, html } when user selected an element
+    fileAttachments: [], // [{ name, path, url, mime, size }] — files added via +/paste/drop
+    selectMode: false,
+    tweakMode: false,
+    tweakCallback: null,  // function(picked) called by onClick when tweakMode is on
+    activeJobId: null, // server-assigned job id while a job is running (null after 'end'/'error')
+    lastSeq: 0,        // highest SSE 'id:' seen — used to resume after F5
+    recentJobs: [],    // up to N recent jobIds (oldest→newest) so we can replay transcripts on F5
+    uploading: false,  // true while POST /api/upload is in flight
+  };
+
+  // Persist enough state that F5 mid-chat reconstructs the transcript from the
+  // server's event buffer (jobs live 15 min after completion). We intentionally
+  // do NOT persist rendered HTML — all bubbles are rebuilt by replaying SSE
+  // events through the same handlers the live stream uses.
+  var STORAGE_KEY = 'boardwright:chat:v1';
+  var MAX_RECENT_JOBS = 10;
+  var saveDebounce = null;
+  function saveStateSoon() {
+    if (saveDebounce) return;
+    saveDebounce = setTimeout(function () {
+      saveDebounce = null;
+      try {
+        sessionStorage.setItem(STORAGE_KEY, JSON.stringify({
+          sessionId: state.sessionId,
+          activeJobId: state.activeJobId,
+          lastSeq: state.lastSeq,
+          recentJobs: state.recentJobs,
+          open: state.open,
+        }));
+      } catch (_) { /* quota or disabled — give up silently */ }
+    }, 250);
+  }
+  function loadSavedState() {
+    try {
+      var raw = sessionStorage.getItem(STORAGE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (_) { return null; }
+  }
+  function clearActiveJobMarker() {
+    state.activeJobId = null;
+    state.lastSeq = 0;
+    saveStateSoon();
+  }
+  function recordNewJob(jobId) {
+    state.activeJobId = jobId;
+    state.lastSeq = 0;
+    state.recentJobs.push(jobId);
+    if (state.recentJobs.length > MAX_RECENT_JOBS) {
+      state.recentJobs.splice(0, state.recentJobs.length - MAX_RECENT_JOBS);
+    }
+    saveStateSoon();
+  }
+
+  function el(tag, style, text) {
+    var n = document.createElement(tag);
+    if (style) n.style.cssText = style;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+
+  // -- Toggle bubble (always visible) ---------------------------------
+  // Styling + hover + rail offset come from .bw-brand-bubble in ui-tokens.css.
+  var bubble = document.createElement('div');
+  bubble.className = 'bw-brand-bubble';
+  bubble.title = 'Chat with Claude (T)';
+  bubble.textContent = '✦';
+  bubble.onclick = function () { toggle(); };
+  document.body.appendChild(bubble);
+
+  // -- Drawer (hidden until open) -------------------------------------
+  // Always mounted + display:flex so transform/opacity transitions run on
+  // open AND close. Initial state: translated offscreen, faded out, click-through.
+  var drawer = el('div',
+    'position:fixed;top:0;right:0;bottom:0;width:420px;z-index:99995;' +
+    'background:var(--bw-bg-1);' +
+    'border-left:1px solid var(--bw-line);' +
+    'box-shadow:-24px 0 56px rgba(12,10,8,0.14),-4px 0 12px rgba(12,10,8,0.06);' +
+    'display:flex;flex-direction:column;' +
+    'transform:translate3d(100%,0,0);opacity:0;pointer-events:none;will-change:transform,opacity;' +
+    'transition:transform var(--bw-dur-slow) var(--bw-ease),' +
+              'opacity var(--bw-dur-med) var(--bw-ease);' +
+    'font:500 13.5px/1.5 var(--bw-font-sans);' +
+    'color:var(--bw-fg);' +
+    '-webkit-font-smoothing:antialiased;'
+  );
+  document.body.appendChild(drawer);
+
+  // header
+  var header = el('div',
+    'padding:var(--bw-s-4) var(--bw-s-5);border-bottom:1px solid var(--bw-line-subtle);display:flex;' +
+    'align-items:center;justify-content:space-between;'
+  );
+  var title = el('div',
+    'display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600;letter-spacing:-0.1px;'
+  );
+  var dot = el('span',
+    'width:8px;height:8px;border-radius:var(--bw-r-full);background:var(--bw-accent);' +
+    'box-shadow:0 0 0 3px var(--bw-accent-soft);'
+  );
+  title.appendChild(dot);
+  var titleLabel = document.createTextNode('Boardwright');
+  title.appendChild(titleLabel);
+  var providerBadge = el('span',
+    'font-size:10.5px;font-weight:600;letter-spacing:0.5px;text-transform:uppercase;' +
+    'color:var(--bw-fg-subtle);background:var(--bw-bg-2);border:1px solid var(--bw-line-subtle);' +
+    'padding:2px 7px;border-radius:var(--bw-r-full);font-family:var(--bw-font-mono);',
+    '…'
+  );
+  title.appendChild(providerBadge);
+  header.appendChild(title);
+  // Resolve the active backend so the badge reads "via Claude" / "via Codex".
+  // Endpoint is server-static so a single fetch on mount suffices; failure
+  // leaves the placeholder dot in place rather than blocking the UI.
+  fetch('/api/chat/provider', { cache: 'no-store' })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (info) {
+      if (info && info.displayName) {
+        providerBadge.textContent = 'via ' + info.displayName;
+      } else {
+        providerBadge.style.display = 'none';
+      }
+    })
+    .catch(function () { providerBadge.style.display = 'none'; });
+  var actions = el('div', 'display:flex;align-items:center;gap:var(--bw-s-2);');
+  var newChatBtn = el('div',
+    'cursor:pointer;color:var(--bw-fg-subtle);font-size:12.5px;font-weight:600;' +
+    'letter-spacing:0.2px;padding:4px 10px;border:1px solid var(--bw-line);' +
+    'border-radius:var(--bw-r-md);background:var(--bw-bg-2);user-select:none;' +
+    'transition:color var(--bw-dur-fast) var(--bw-ease),' +
+              'border-color var(--bw-dur-fast) var(--bw-ease),' +
+              'background var(--bw-dur-fast) var(--bw-ease);',
+    '+ New'
+  );
+  newChatBtn.title = 'Start a new chat (clears context)';
+  newChatBtn.onmouseenter = function () {
+    newChatBtn.style.color = 'var(--bw-fg)';
+    newChatBtn.style.borderColor = 'var(--bw-line-strong)';
+    newChatBtn.style.background = 'var(--bw-bg-1)';
+  };
+  newChatBtn.onmouseleave = function () {
+    newChatBtn.style.color = 'var(--bw-fg-subtle)';
+    newChatBtn.style.borderColor = 'var(--bw-line)';
+    newChatBtn.style.background = 'var(--bw-bg-2)';
+  };
+  newChatBtn.onclick = function () { newChat(); };
+  actions.appendChild(newChatBtn);
+  var closeBtn = el('div',
+    'cursor:pointer;color:var(--bw-fg-subtle);font-size:20px;line-height:1;padding:0 4px;' +
+    'transition:color var(--bw-dur-fast) var(--bw-ease);',
+    '×'
+  );
+  closeBtn.onmouseenter = function () { closeBtn.style.color = 'var(--bw-fg)'; };
+  closeBtn.onmouseleave = function () { closeBtn.style.color = 'var(--bw-fg-subtle)'; };
+  closeBtn.onclick = function () { toggle(); };
+  actions.appendChild(closeBtn);
+  header.appendChild(actions);
+  drawer.appendChild(header);
+
+  // messages list
+  var list = el('div',
+    'flex:1;overflow-y:auto;padding:var(--bw-s-4) var(--bw-s-5);display:flex;flex-direction:column;gap:10px;' +
+    'scrollbar-width:thin;scrollbar-color:var(--bw-line-strong) transparent;'
+  );
+  drawer.appendChild(list);
+
+  // footer
+  var footer = el('div',
+    'border-top:1px solid var(--bw-line-subtle);padding:var(--bw-s-3) var(--bw-s-4);background:var(--bw-bg-0);'
+  );
+  var inputWrap = el('div',
+    'display:flex;gap:var(--bw-s-2);align-items:flex-end;' +
+    'background:var(--bw-bg-2);border:1px solid var(--bw-line);border-radius:var(--bw-r-lg);padding:8px 10px;' +
+    'transition:border-color var(--bw-dur-fast) var(--bw-ease);'
+  );
+  var input = el('textarea',
+    'flex:1;border:0;outline:0;background:transparent;resize:none;' +
+    'font:inherit;color:inherit;min-height:20px;max-height:160px;' +
+    'font-family:var(--bw-font-sans);'
+  );
+  input.placeholder = 'Ask about your canvas… (⌘↩ to send)';
+  input.onfocus = function () { inputWrap.style.borderColor = 'var(--bw-accent)'; };
+  input.onblur = function () { inputWrap.style.borderColor = 'var(--bw-line)'; };
+
+  // + button — opens a hidden <input type=file> so the user can pick assets
+  // without leaving the drawer. Styled as a muted circular glyph that lives
+  // at the left edge of the input wrap, aligned with the textarea baseline.
+  var plusBtn = el('div',
+    'width:26px;height:26px;border-radius:var(--bw-r-full);' +
+    'display:flex;align-items:center;justify-content:center;' +
+    'cursor:pointer;color:var(--bw-fg-subtle);font-size:18px;line-height:1;' +
+    'border:1px solid var(--bw-line);background:var(--bw-bg-1);flex-shrink:0;' +
+    'transition:color var(--bw-dur-fast) var(--bw-ease),border-color var(--bw-dur-fast) var(--bw-ease);',
+    '+'
+  );
+  plusBtn.title = 'Attach files (images, PDF, SVG)';
+  plusBtn.onmouseenter = function () {
+    plusBtn.style.color = 'var(--bw-fg)';
+    plusBtn.style.borderColor = 'var(--bw-line-strong)';
+  };
+  plusBtn.onmouseleave = function () {
+    plusBtn.style.color = 'var(--bw-fg-subtle)';
+    plusBtn.style.borderColor = 'var(--bw-line)';
+  };
+  var fileInput = document.createElement('input');
+  fileInput.type = 'file';
+  fileInput.multiple = true;
+  fileInput.accept = 'image/*,application/pdf,.svg';
+  fileInput.style.cssText = 'position:absolute;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;';
+  plusBtn.onclick = function () { fileInput.click(); };
+  fileInput.onchange = function () {
+    if (fileInput.files && fileInput.files.length) addFiles(fileInput.files);
+    fileInput.value = '';
+  };
+  var sendBtn = el('div',
+    'padding:6px 14px;border-radius:var(--bw-r-md);background:var(--bw-accent);color:#fff;' +
+    'font-weight:600;font-size:12.5px;cursor:pointer;flex-shrink:0;user-select:none;' +
+    'letter-spacing:0.1px;font-family:var(--bw-font-sans);' +
+    'box-shadow:0 1px 0 rgba(255,255,255,0.18) inset, 0 4px 12px rgba(0,47,167,0.22);' +
+    'transition:background var(--bw-dur-fast) var(--bw-ease);',
+    'Send'
+  );
+  sendBtn.onmouseenter = function () {
+    if (state.sending) return;
+    sendBtn.style.background = 'var(--bw-accent-hover)';
+  };
+  sendBtn.onmouseleave = function () {
+    if (state.sending) return;
+    sendBtn.style.background = 'var(--bw-accent)';
+  };
+  sendBtn.onclick = function () {
+    // Same button does double duty: Send when idle, Stop while a job runs.
+    // We only expose Stop when we have an activeJobId to abort — during the
+    // tiny gap between submit() and the server's first 'job' SSE frame, the
+    // button falls through to a no-op.
+    if (state.sending) {
+      if (state.activeJobId) abortActiveJob();
+      return;
+    }
+    submit();
+  };
+  inputWrap.appendChild(plusBtn);
+  inputWrap.appendChild(input);
+  inputWrap.appendChild(sendBtn);
+  drawer.appendChild(fileInput);
+
+  // Attachment slot — lives ABOVE inputWrap so chips sit just over the
+  // textarea (matches Cursor / ChatGPT-style attachment UI). Renders the
+  // element-selection chip and any file chips side by side.
+  var attachSlot = el('div',
+    'margin-bottom:var(--bw-s-2);display:flex;flex-wrap:wrap;gap:6px;'
+  );
+  footer.appendChild(attachSlot);
+  footer.appendChild(inputWrap);
+
+  var hint = el('div',
+    'font-size:11px;color:var(--bw-fg-subtle);margin-top:8px;padding:0 2px;' +
+    'display:flex;align-items:center;gap:6px;letter-spacing:0.1px;',
+    ''
+  );
+  // Render key hints as styled kbd-ish chips for readability.
+  function addHintKey(letter, labelTxt) {
+    var kbd = el('span',
+      'display:inline-flex;align-items:center;justify-content:center;min-width:14px;height:14px;' +
+      'padding:0 4px;border:1px solid var(--bw-line);border-bottom-width:2px;border-radius:3px;' +
+      'background:var(--bw-bg-2);color:var(--bw-fg-muted);font-family:var(--bw-font-mono);' +
+      'font-size:9.5px;line-height:1;',
+      letter
+    );
+    hint.appendChild(kbd);
+    hint.appendChild(document.createTextNode(' ' + labelTxt));
+  }
+  addHintKey('T', 'chat');
+  hint.appendChild(document.createTextNode(' · '));
+  addHintKey('S', 'select');
+  hint.appendChild(document.createTextNode(' · '));
+  addHintKey('A', 'assets');
+  hint.appendChild(document.createTextNode(' · type '));
+  addHintKey('@', 'pick asset');
+  footer.appendChild(hint);
+  drawer.appendChild(footer);
+
+`;

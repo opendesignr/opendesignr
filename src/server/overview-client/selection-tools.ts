@@ -1,0 +1,11 @@
+import { OVERVIEW_SELECTION_ACTIONS_SCRIPT } from "./selection-actions.js";
+import { OVERVIEW_SELECTION_GIZMO_HISTORY_SCRIPT } from "./selection-gizmo-history.js";
+import { OVERVIEW_SELECTION_SNAP_SCRIPT } from "./selection-snap.js";
+import { OVERVIEW_SELECTION_SOURCE_SCRIPT } from "./selection-source.js";
+
+export const OVERVIEW_SELECTION_TOOLS_SCRIPT = [
+  OVERVIEW_SELECTION_SNAP_SCRIPT,
+  OVERVIEW_SELECTION_ACTIONS_SCRIPT,
+  OVERVIEW_SELECTION_GIZMO_HISTORY_SCRIPT,
+  OVERVIEW_SELECTION_SOURCE_SCRIPT,
+].join("\n");
