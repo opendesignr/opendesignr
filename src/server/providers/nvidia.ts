@@ -1,7 +1,4 @@
-import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { readFile, writeFile, mkdir } from "node:fs/promises";
-import { dirname, isAbsolute, resolve } from "node:path";
 
 import OpenAI from "openai";
 import type {
@@ -11,6 +8,15 @@ import type {
 } from "openai/resources/chat/completions";
 
 import { resolveNvidiaApiKey } from "../../auth/credentials.js";
+import { generateImage } from "../image-gen.js";
+import {
+  adaptBwTools,
+  buildFsTools,
+  tool,
+  type ToolCtx,
+  type ToolExec,
+} from "./fs-tools.js";
+import { isReviewableEdit, resolveInCwd } from "./shared.js";
 import {
   type NormalizedEvent,
   type PreflightResult,
@@ -41,292 +47,47 @@ const DEFAULT_MODEL =
 const REQUEST_TIMEOUT_MS = 10 * 60_000;
 const MAX_TURNS = 30;
 
-function isReviewableEdit(filePath: string): boolean {
-  if (!filePath) return false;
-  const p = filePath.toLowerCase();
-  return (
-    p.endsWith(".jsx") ||
-    p.endsWith(".js") ||
-    p.endsWith(".tsx") ||
-    p.endsWith(".ts") ||
-    p.endsWith(".json") ||
-    p.endsWith(".svg")
-  );
-}
-
-function resolveInCwd(cwd: string, p: string): string {
-  return isAbsolute(p) ? p : resolve(cwd, p);
-}
-
-// ---------------------------------------------------------------------------
-// Tool surface — JSON Schema (no zod) so the request payload is exactly what
-// NIM sees in the HTTP trace. Each entry carries its own executor.
-// ---------------------------------------------------------------------------
-
-interface ToolExec {
-  spec: ChatCompletionFunctionTool;
-  exec: (
-    args: Record<string, unknown>,
-    ctx: ToolCtx,
-  ) => Promise<string>;
-}
-
-interface ToolCtx {
-  cwd: string;
-  readOnly: boolean;
-  editedFiles: Set<string>;
-  signal: AbortSignal;
-}
-
-function tool(
-  name: string,
-  description: string,
-  schema: Record<string, unknown>,
-  exec: (args: Record<string, unknown>, ctx: ToolCtx) => Promise<string>,
-): ToolExec {
-  return {
-    spec: {
-      type: "function",
-      function: {
-        name,
-        description,
-        parameters: schema,
-      },
-    },
-    exec,
-  };
-}
-
 function buildTools(): ToolExec[] {
   return [
+    ...buildFsTools(),
     tool(
-      "Read",
-      "Read a file from disk. Paths are resolved against the project cwd.",
+      "GenerateImage",
+      "Generate an AI image using NVIDIA FLUX.2 [klein] 4B and save it to boards/assets/_generated/. Returns the saved file path and public URL.",
       {
         type: "object",
         properties: {
-          file_path: { type: "string" },
-          offset: {
-            type: "integer",
-            description: "1-indexed line to start at",
-          },
-          limit: { type: "integer", description: "Maximum lines to return" },
+          prompt: { type: "string", description: "Detailed image generation prompt." },
+          width: { type: "number", description: "Desired width in pixels." },
+          height: { type: "number", description: "Desired height in pixels." },
+          seed: { type: "number", description: "Generation seed. Default 0." },
+          steps: { type: "number", enum: [1, 2, 3, 4], description: "Inference steps. Default 4." },
+          assetName: { type: "string", description: "Optional base name for the saved PNG." },
         },
-        required: ["file_path"],
+        required: ["prompt"],
         additionalProperties: false,
       },
       async (args, ctx) => {
-        const fp = String(args.file_path);
-        const abs = resolveInCwd(ctx.cwd, fp);
-        const raw = await readFile(abs, "utf-8");
-        const offset = typeof args.offset === "number" ? args.offset : 0;
-        const limit = typeof args.limit === "number" ? args.limit : 0;
-        if (!offset && !limit) return raw;
-        const lines = raw.split("\n");
-        const start = Math.max(0, offset ? offset - 1 : 0);
-        const end = limit ? start + limit : lines.length;
-        return lines.slice(start, end).join("\n");
-      },
-    ),
-    tool(
-      "Write",
-      "Create or overwrite a file. Refuses in read-only mode.",
-      {
-        type: "object",
-        properties: {
-          file_path: { type: "string" },
-          content: { type: "string" },
-        },
-        required: ["file_path", "content"],
-        additionalProperties: false,
-      },
-      async (args, ctx) => {
-        if (ctx.readOnly) return "ERROR: read-only mode; Write is disabled.";
-        const fp = String(args.file_path);
-        const content = String(args.content ?? "");
-        const abs = resolveInCwd(ctx.cwd, fp);
-        await mkdir(dirname(abs), { recursive: true });
-        await writeFile(abs, content, "utf-8");
-        if (isReviewableEdit(abs)) ctx.editedFiles.add(abs);
-        return `wrote ${content.length} chars to ${abs}`;
-      },
-    ),
-    tool(
-      "Edit",
-      "Replace a unique substring in a file. Fails if old_string isn't found or appears more than once (unless replace_all is true). Refuses in read-only mode.",
-      {
-        type: "object",
-        properties: {
-          file_path: { type: "string" },
-          old_string: { type: "string" },
-          new_string: { type: "string" },
-          replace_all: { type: "boolean" },
-        },
-        required: ["file_path", "old_string", "new_string"],
-        additionalProperties: false,
-      },
-      async (args, ctx) => {
-        if (ctx.readOnly) return "ERROR: read-only mode; Edit is disabled.";
-        const fp = String(args.file_path);
-        const oldStr = String(args.old_string ?? "");
-        const newStr = String(args.new_string ?? "");
-        const replaceAll = !!args.replace_all;
-        const abs = resolveInCwd(ctx.cwd, fp);
-        const raw = await readFile(abs, "utf-8");
-        if (!raw.includes(oldStr)) {
-          return `ERROR: old_string not found in ${abs}`;
+        const prompt = String(args.prompt);
+        if (!prompt) return "ERROR: prompt is required";
+        try {
+          const asset = await generateImage(
+            {
+              prompt,
+              width: typeof args.width === "number" ? args.width : undefined,
+              height: typeof args.height === "number" ? args.height : undefined,
+              seed: typeof args.seed === "number" ? args.seed : undefined,
+              steps: [1, 2, 3, 4].includes(args.steps as number) ? (args.steps as 1 | 2 | 3 | 4) : undefined,
+              assetName: typeof args.assetName === "string" ? args.assetName : undefined,
+            },
+            ctx.cwd,
+          );
+          return `Generated image saved to ${asset.path} (${asset.size} bytes). Public URL: ${asset.url}`;
+        } catch (err) {
+          return `ERROR: ${err instanceof Error ? err.message : String(err)}`;
         }
-        let out: string;
-        if (replaceAll) {
-          out = raw.split(oldStr).join(newStr);
-        } else {
-          const first = raw.indexOf(oldStr);
-          const next = raw.indexOf(oldStr, first + oldStr.length);
-          if (next !== -1) {
-            return `ERROR: old_string matches ${raw.split(oldStr).length - 1} times; pass replace_all:true or give more context.`;
-          }
-          out = raw.slice(0, first) + newStr + raw.slice(first + oldStr.length);
-        }
-        await writeFile(abs, out, "utf-8");
-        if (isReviewableEdit(abs)) ctx.editedFiles.add(abs);
-        return `edited ${abs}`;
       },
     ),
-    tool(
-      "Bash",
-      "Run a shell command via /bin/sh. Output is stdout+stderr (cap: 200KB). Non-zero exit codes are reported.",
-      {
-        type: "object",
-        properties: {
-          command: { type: "string" },
-          timeout_ms: { type: "integer" },
-        },
-        required: ["command"],
-        additionalProperties: false,
-      },
-      async (args, ctx) => {
-        const command = String(args.command);
-        const tmo = Math.min(
-          Math.max(
-            typeof args.timeout_ms === "number" ? args.timeout_ms : 120_000,
-            1000,
-          ),
-          600_000,
-        );
-        return await new Promise<string>((res) => {
-          const child = spawn("/bin/sh", ["-c", command], {
-            cwd: ctx.cwd,
-            env: process.env,
-          });
-          let out = "";
-          let capped = false;
-          const grab = (chunk: Buffer) => {
-            if (capped) return;
-            if (out.length + chunk.length > 200_000) {
-              out += chunk.subarray(0, 200_000 - out.length).toString("utf-8");
-              out += "\n…(truncated)";
-              capped = true;
-              return;
-            }
-            out += chunk.toString("utf-8");
-          };
-          child.stdout.on("data", grab);
-          child.stderr.on("data", grab);
-          const killTimer = setTimeout(() => child.kill("SIGKILL"), tmo);
-          const onAbort = () => child.kill("SIGKILL");
-          ctx.signal.addEventListener("abort", onAbort, { once: true });
-          child.on("close", (code) => {
-            clearTimeout(killTimer);
-            ctx.signal.removeEventListener("abort", onAbort);
-            const prefix = code === 0 ? "" : `exit_code=${code ?? "?"}\n`;
-            res(prefix + out);
-          });
-          child.on("error", (err) => {
-            clearTimeout(killTimer);
-            ctx.signal.removeEventListener("abort", onAbort);
-            res(`ERROR: ${err.message}`);
-          });
-        });
-      },
-    ),
-    tool(
-      "Glob",
-      "List files matching a glob pattern (up to 500 paths). Uses bash globstar.",
-      {
-        type: "object",
-        properties: {
-          pattern: { type: "string" },
-          path: { type: "string" },
-        },
-        required: ["pattern"],
-        additionalProperties: false,
-      },
-      async (args, ctx) => {
-        const pattern = String(args.pattern);
-        const dir = args.path ? resolveInCwd(ctx.cwd, String(args.path)) : ctx.cwd;
-        const safe = pattern.replace(/'/g, "'\\''");
-        const cmd = `shopt -s globstar nullglob 2>/dev/null; printf '%s\\n' ${safe} 2>/dev/null | head -500`;
-        return await new Promise<string>((res) => {
-          const child = spawn("/bin/bash", ["-O", "globstar", "-c", cmd], {
-            cwd: dir,
-            env: process.env,
-          });
-          let out = "";
-          child.stdout.on("data", (c: Buffer) => (out += c.toString("utf-8")));
-          child.on("close", () => res(out.trim() || "(no matches)"));
-          child.on("error", (err) => res(`ERROR: ${err.message}`));
-        });
-      },
-    ),
-    tool(
-      "Grep",
-      "Search file contents with ripgrep (rg). Returns matching lines (capped at 500).",
-      {
-        type: "object",
-        properties: {
-          pattern: { type: "string" },
-          path: { type: "string" },
-          glob: { type: "string" },
-          case_insensitive: { type: "boolean" },
-        },
-        required: ["pattern"],
-        additionalProperties: false,
-      },
-      async (args, ctx) => {
-        const pattern = String(args.pattern);
-        const target = args.path
-          ? resolveInCwd(ctx.cwd, String(args.path))
-          : ctx.cwd;
-        const rgArgs = ["--no-heading", "-n", "--color", "never"];
-        if (args.case_insensitive) rgArgs.push("-i");
-        if (args.glob) rgArgs.push("--glob", String(args.glob));
-        rgArgs.push("--max-count", "100", "--max-filesize", "2M");
-        rgArgs.push("-e", pattern, target);
-        return await new Promise<string>((res) => {
-          const child = spawn("rg", rgArgs, {
-            cwd: ctx.cwd,
-            env: process.env,
-          });
-          let out = "";
-          const grab = (c: Buffer) => {
-            if (out.length > 120_000) return;
-            out += c.toString("utf-8");
-          };
-          child.stdout.on("data", grab);
-          child.stderr.on("data", grab);
-          child.on("close", (code) => {
-            if (code === 1 && !out) res("(no matches)");
-            else if (out) res(out.split("\n").slice(0, 500).join("\n"));
-            else res(`rg exited with ${code ?? "?"}`);
-          });
-          child.on("error", (err) => {
-            res(
-              `ERROR: ${err.message} (ripgrep not on PATH? install with \`brew install ripgrep\`)`,
-            );
-          });
-        });
-      },
-    ),
+    ...adaptBwTools(),
   ];
 }
 
@@ -406,6 +167,7 @@ function makeRun(input: ProviderTurnInput): ProviderRun {
     const editedFiles = new Set<string>();
     const ctx: ToolCtx = {
       cwd: input.cwd,
+      serverUrl: input.serverUrl,
       readOnly: input.label === "review",
       editedFiles,
       signal: ac.signal,
@@ -454,8 +216,8 @@ function makeRun(input: ProviderTurnInput): ProviderRun {
           if (aborted) break;
           if (firstChunkAt === null) {
             firstChunkAt = Date.now();
-            console.log(
-              `[providers/nvidia ${input.reqId}] ${input.label} turn=${turns} first chunk @ ${firstChunkAt - startedAt}ms`,
+            process.stderr.write(
+              `[providers/nvidia ${input.reqId}] ${input.label} turn=${turns} first chunk @ ${firstChunkAt - startedAt}ms\n`,
             );
           }
           const choice = chunk.choices?.[0];
@@ -493,8 +255,8 @@ function makeRun(input: ProviderTurnInput): ProviderRun {
 
         if (completedCalls.length === 0) {
           // Plain text turn — we're done.
-          console.log(
-            `[providers/nvidia ${input.reqId}] ${input.label} finish=${finishReason ?? "unset"} turns=${turns} no tool calls`,
+          process.stderr.write(
+            `[providers/nvidia ${input.reqId}] ${input.label} finish=${finishReason ?? "unset"} turns=${turns} no tool calls\n`,
           );
           break;
         }
@@ -572,9 +334,8 @@ function makeRun(input: ProviderTurnInput): ProviderRun {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       if (!aborted) {
-        console.warn(
-          `[providers/nvidia ${input.reqId}] ${input.label} stream error:`,
-          message,
+        process.stderr.write(
+          `[providers/nvidia ${input.reqId}] ${input.label} stream error: ${message}\n`,
         );
         yield {
           kind: "result",

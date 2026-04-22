@@ -9,6 +9,40 @@ export const MCP_TOOL_DEFS = [
         inputSchema: { type: "object", properties: {} },
       },
       {
+        name: "list_videos",
+        description:
+          "List all video compositions defined in boardwright.config.js. Returns each video's name, dimensions, duration (seconds), fps, entry JSX, and the full scene list (name, entry, start, end). Use this BEFORE editing a scene or calling export_video. To create/modify videos themselves, shell out to `boardwright video add <name>` / `video add-scene <video> <scene>` — those commands keep the config/entry/scenes dir triple-sync.",
+        inputSchema: { type: "object", properties: {} },
+      },
+      {
+        name: "export_video",
+        description:
+          "Export a video composition to MP4 (default), GIF, or PNG frame sequence. Runs the motion pipeline end-to-end: Playwright seeks window.__bwMotion frame-by-frame at the video's declared fps, ffmpeg stitches. Returns the output directory + per-artifact paths. For scaffolding or editing a video's scenes, use the CLI (`boardwright video add-scene ...`) — this tool only renders an already-built composition.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            video: {
+              type: "string",
+              description: "Video name as declared in boardwright.config.js videos[] (e.g. 'nova-teaser').",
+            },
+            format: {
+              type: "string",
+              enum: ["frames", "gif", "mp4"],
+              description: "Output format. Default 'mp4'.",
+            },
+            fps: {
+              type: "number",
+              description: "Encode frame rate override, 1-60. Defaults to the video's configured fps (or 30).",
+            },
+            out: {
+              type: "string",
+              description: "Output root directory (relative to project). Default 'out/export'.",
+            },
+          },
+          required: ["video"],
+        },
+      },
+      {
         name: "get_tokens",
         description:
           "Return the current design tokens (colors, spacing, radius, shadows, fonts) as a flat JSON object. Source: tokens/tokens.json flattened. Use this to discover what T.color.* / T.space.* values exist before editing JSX boards.",
@@ -51,7 +85,7 @@ export const MCP_TOOL_DEFS = [
       {
         name: "export_board",
         description:
-          "Export a board to one or more target formats. Returns the absolute path to each produced artifact (never raw content — files can be large). Formats: 'zip' = resumable project snapshot; 'agent' = ZIP + EXPORT.md + ir.json + render.png + auto-loading consumer skill for a third-party AI agent; 'html' = static HTML + CSS; 'react' = clean React (.tsx) + components + tokens; 'figma' = boardwright.figma.json payload + companion plugin template (or SVG if figmaMode='svg-fallback'); 'vite' = runnable Vite + React starter project; 'next' = runnable Next.js 15 App Router starter project; 'png'/'jpeg' = raster image at the board's authored pixel size; 'pdf' = single-page PDF (vector text preserved). Set allBoards: true to export every board in the project in one call.",
+          "Export a board to one or more target formats. Returns the absolute path to each produced artifact (never raw content — files can be large). Formats: 'zip' = resumable project snapshot; 'agent' = ZIP + EXPORT.md + ir.json + render.png + auto-loading consumer skill for a third-party AI agent; 'html' = static HTML + CSS; 'react' = clean React (.tsx) + components + tokens; 'figma' = boardwright.figma.json payload + companion plugin template (or SVG if figmaMode='svg-fallback'); 'vite' = runnable Vite + React starter project; 'next' = runnable Next.js 15 App Router starter project; 'png'/'jpeg' = raster image at the board's authored pixel size; 'pdf' = single-page PDF; 'frames'/'gif'/'mp4' = animated motion outputs. Set allBoards: true to export every board in the project in one call.",
         inputSchema: {
           type: "object",
           properties: {
@@ -99,6 +133,20 @@ export const MCP_TOOL_DEFS = [
               enum: ["off", "scale", "breakpoints"],
               description:
                 "Responsive wrapper. 'off' (default) preserves the board's authored pixel size. 'scale' wraps HTML/Vite/Next output in a transform: scale wrapper so the whole design shrinks proportionally on narrower viewports. 'breakpoints' captures the board at each entry in BoardConfig.breakpoints[] (manage via `boardwright breakpoint add`) and emits @media queries — real responsive behavior, but only as strong as the board's useBreakpoint() authoring. scale/breakpoints are ignored by zip/agent/figma.",
+            },
+            motionAt: {
+              type: ["string", "number"],
+              description:
+                "Seek point for static captures: 'start', 'end', or milliseconds. Default 'end'.",
+            },
+            motionDuration: {
+              type: "number",
+              description:
+                "Animated export duration in milliseconds. Default reads board motion duration or 1000.",
+            },
+            motionFps: {
+              type: "number",
+              description: "Animated export FPS, 1-60. Default 30.",
             },
           },
           required: ["board"],

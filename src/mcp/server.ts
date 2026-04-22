@@ -19,11 +19,18 @@ import {
   toolInsertComponent,
   toolProposeChange,
   toolSelectByDescription,
+  toolGenerateImageForElement,
   type SelectByDescArgs,
 } from "./tools/selection.js";
 import { MCP_TOOL_DEFS } from "./tools/defs.js";
-import { toolExportBoard, toolListExportFormats, type ExportArgs } from "./tools/export.js";
-import { toolListBoards, toolGetTokens } from "./tools/project.js";
+import {
+  toolExportBoard,
+  toolExportVideo,
+  toolListExportFormats,
+  type ExportArgs,
+  type ExportVideoArgs,
+} from "./tools/export.js";
+import { toolListBoards, toolListVideos, toolGetTokens } from "./tools/project.js";
 import { toolRenderBoard, type RenderArgs } from "./tools/render.js";
 
 interface StartOptions {
@@ -51,6 +58,25 @@ export async function startMcpServer(opts: StartOptions): Promise<void> {
   async function ensureDevServer(cwd: string): Promise<DevServer> {
     if (devServer) return devServer;
     if (starting) return starting;
+    // When spawned by `boardwright serve`'s Codex provider, reuse the parent
+    // dev-server instead of booting a second one — otherwise the child MCP
+    // sees its own (empty) selection state while the user clicks in the
+    // parent's browser. `BOARDWRIGHT_SERVER_URL` carries the parent URL.
+    const parentUrl = process.env.BOARDWRIGHT_SERVER_URL;
+    if (parentUrl) {
+      writeErr(`boardwright MCP: attached to parent dev server → ${parentUrl}`);
+      const stub: DevServer = {
+        url: parentUrl,
+        close: async () => {
+          /* not ours — leave alone */
+        },
+        broadcast: () => {
+          /* parent owns SSE clients */
+        },
+      };
+      devServer = stub;
+      return stub;
+    }
     starting = (async () => {
       const port = 9000 + Math.floor(Math.random() * 900);
       const s = await startDevServer({ cwd, port, host: "localhost" });
@@ -109,6 +135,7 @@ export async function startMcpServer(opts: StartOptions): Promise<void> {
       const { name, arguments: args } = req.params;
       try {
         if (name === "list_boards") return await toolListBoards(opts.cwd);
+        if (name === "list_videos") return await toolListVideos(opts.cwd);
         if (name === "get_tokens") return await toolGetTokens(opts.cwd);
         if (name === "watch_url") {
           const s = await ensureDevServer(opts.cwd);
@@ -133,6 +160,12 @@ export async function startMcpServer(opts: StartOptions): Promise<void> {
           return await toolExportBoard(
             opts.cwd,
             (args ?? {}) as ExportArgs,
+            ensureDevServer,
+          );
+        if (name === "export_video")
+          return await toolExportVideo(
+            opts.cwd,
+            (args ?? {}) as ExportVideoArgs,
             ensureDevServer,
           );
         if (name === "get_current_selection") {
@@ -234,6 +267,13 @@ export async function startMcpServer(opts: StartOptions): Promise<void> {
           return await toolSelectByDescription(
             (args ?? {}) as SelectByDescArgs,
             getCatalog,
+          );
+        }
+        if (name === "generate_image_for_element") {
+          const s = await ensureDevServer(opts.cwd);
+          return await toolGenerateImageForElement(
+            s.url,
+            (args ?? {}) as unknown as Parameters<typeof toolGenerateImageForElement>[1],
           );
         }
         return {

@@ -11,6 +11,7 @@ import { buildOverviewMainScript } from "./overview-main-script.js";
 
 export function renderOverviewHtml(cfg: BoardwrightConfig): string {
   const boards = cfg.boards;
+  const videos = cfg.videos ?? [];
 
   // All layout + DOM mutation happens client-side so that live reloads
   // (new board added, renamed, removed) reconcile in place without a full
@@ -18,8 +19,18 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
   const initialBoards = JSON.stringify(
     boards.map((b) => ({ name: b.name, width: b.width, height: b.height })),
   );
+  const initialVideos = JSON.stringify(
+    videos.map((v) => ({
+      name: v.name,
+      width: v.width,
+      height: v.height,
+      duration: v.duration,
+      fps: v.fps ?? 30,
+      sceneCount: (v.scenes ?? []).length,
+    })),
+  );
 
-  const script = buildOverviewMainScript(initialBoards);
+  const script = buildOverviewMainScript(initialBoards, initialVideos);
 
   return `<!doctype html>
 <html lang="en">
@@ -70,6 +81,12 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
           <button class="bw-lr-add" id="bw-lr-add" title="Add board" aria-label="Add board">＋</button>
         </div>
         <div class="bw-lr-list" id="bw-lr-list"></div>
+      </div>
+      <div class="bw-lr-section bw-lr-section-videos">
+        <div class="bw-lr-section-head">
+          <span class="bw-lr-section-title">Videos</span>
+        </div>
+        <div class="bw-lr-list" id="bw-lr-videos-list"></div>
       </div>
       <div class="bw-lr-section bw-lr-section-layers">
         <div class="bw-lr-section-head">
@@ -162,6 +179,7 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
       (function () {
         var body = document.body;
         var leftrailList = document.getElementById('bw-lr-list');
+        var leftrailVideosList = document.getElementById('bw-lr-videos-list');
         var lrCollapse = document.getElementById('bw-lr-collapse');
         var lrPeek = document.getElementById('bw-leftrail-peek');
         var lrAdd = document.getElementById('bw-lr-add');
@@ -197,44 +215,72 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
           });
         }
 
-        function renderLeftrail(boards) {
+        function renderLeftrail(boards, videos) {
+          videos = videos || [];
           if (tbCount) {
-            tbCount.textContent = boards.length + ' board' + (boards.length === 1 ? '' : 's');
+            var bc = boards.length + ' board' + (boards.length === 1 ? '' : 's');
+            var vc = videos.length > 0 ? ' · ' + videos.length + ' video' + (videos.length === 1 ? '' : 's') : '';
+            tbCount.textContent = bc + vc;
           }
-          if (!leftrailList) return;
-          if (!boards || boards.length === 0) {
-            leftrailList.innerHTML = '<div class="bw-lr-empty">No boards yet</div>';
-            return;
+          if (leftrailList) {
+            if (!boards || boards.length === 0) {
+              leftrailList.innerHTML = '<div class="bw-lr-empty">No boards yet</div>';
+            } else {
+              var html = '';
+              for (var i = 0; i < boards.length; i++) {
+                var b = boards[i];
+                var name = escHtml(b.name);
+                var active = b.name === activeName ? ' is-active' : '';
+                html += '<div class="bw-lr-row' + active + '" data-name="' + name + '" data-kind="board">' +
+                        '<span class="bw-lr-ico"></span>' +
+                        '<span class="bw-lr-name">' + name + '</span>' +
+                        '<span class="bw-lr-dim">' + b.width + '×' + b.height + '</span>' +
+                        '</div>';
+              }
+              leftrailList.innerHTML = html;
+              var rows = leftrailList.querySelectorAll('.bw-lr-row');
+              for (var j = 0; j < rows.length; j++) {
+                rows[j].addEventListener('click', onLeftrailRowClick);
+              }
+            }
           }
-          var html = '';
-          for (var i = 0; i < boards.length; i++) {
-            var b = boards[i];
-            var name = escHtml(b.name);
-            var active = b.name === activeName ? ' is-active' : '';
-            html += '<div class="bw-lr-row' + active + '" data-name="' + name + '">' +
-                    '<span class="bw-lr-ico"></span>' +
-                    '<span class="bw-lr-name">' + name + '</span>' +
-                    '<span class="bw-lr-dim">' + b.width + '×' + b.height + '</span>' +
-                    '</div>';
-          }
-          leftrailList.innerHTML = html;
-          var rows = leftrailList.querySelectorAll('.bw-lr-row');
-          for (var j = 0; j < rows.length; j++) {
-            rows[j].addEventListener('click', onLeftrailRowClick);
+          if (leftrailVideosList) {
+            if (videos.length === 0) {
+              leftrailVideosList.innerHTML = '<div class="bw-lr-empty">No videos yet · boardwright video add &lt;name&gt;</div>';
+            } else {
+              var vhtml = '';
+              for (var k = 0; k < videos.length; k++) {
+                var v = videos[k];
+                var vname = escHtml(v.name);
+                var vactive = v.name === activeName ? ' is-active' : '';
+                vhtml += '<div class="bw-lr-row' + vactive + '" data-name="' + vname + '" data-kind="video">' +
+                         '<span class="bw-lr-ico">▶</span>' +
+                         '<span class="bw-lr-name">' + vname + '</span>' +
+                         '<span class="bw-lr-dim">' + v.duration + 's</span>' +
+                         '</div>';
+              }
+              leftrailVideosList.innerHTML = vhtml;
+              var vrows = leftrailVideosList.querySelectorAll('.bw-lr-row');
+              for (var m = 0; m < vrows.length; m++) {
+                vrows[m].addEventListener('click', onLeftrailRowClick);
+              }
+            }
           }
         }
 
         function onLeftrailRowClick(e) {
           var row = e.currentTarget;
           var name = row.getAttribute('data-name');
+          var kind = row.getAttribute('data-kind') || 'board';
           activeName = name;
-          var siblings = leftrailList.querySelectorAll('.bw-lr-row');
-          for (var i = 0; i < siblings.length; i++) {
-            siblings[i].classList.toggle('is-active', siblings[i] === row);
+          var allRows = document.querySelectorAll('#bw-lr-list .bw-lr-row, #bw-lr-videos-list .bw-lr-row');
+          for (var i = 0; i < allRows.length; i++) {
+            allRows[i].classList.toggle('is-active', allRows[i] === row);
           }
-          // Mimic a dblclick on the board frame to open the single-board view
-          // (preserves the existing navigation path in dev-server.ts).
-          var selector = '.board-frame[data-board-name="' + name.replace(/"/g, '\\\\"') + '"]';
+          // Mimic a dblclick on the board/video frame to open the single-item
+          // view (preserves the existing navigation path in dev-server.ts).
+          var attr = kind === 'video' ? 'data-video-name' : 'data-board-name';
+          var selector = '.board-frame[' + attr + '="' + name.replace(/"/g, '\\\\"') + '"]';
           var frame = document.querySelector(selector);
           if (frame) {
             var ev = new MouseEvent('dblclick', { bubbles: true, cancelable: true });
@@ -255,8 +301,8 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
 
         // Invoked from render() in the main script. Set up BEFORE the main
         // script tag so it's ready on first render.
-        window.__bwOnBoardsChange = function (boards) {
-          renderLeftrail(boards);
+        window.__bwOnBoardsChange = function (boards, videos) {
+          renderLeftrail(boards, videos || []);
           // The main script already kicks renderLayersPane on iframe load
           // and on every activatePane() call; trigger once more here so the
           // leftrail reflects board-list additions/removals without waiting

@@ -5,7 +5,13 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { loadConfig, findBoard, type BoardwrightConfig } from "../config.js";
+import {
+  loadConfig,
+  findBoard,
+  findVideo,
+  type BoardwrightConfig,
+  type VideoConfig,
+} from "../config.js";
 import {
   syncTokens,
   hasTokensSource,
@@ -46,6 +52,7 @@ interface SseClient {
 export interface DevServer {
   url: string;
   close: () => Promise<void>;
+  broadcast: (event: string, data?: string) => void;
 }
 
 // Soft reload: on a file change, re-render only the #root element (the board)
@@ -65,7 +72,18 @@ export async function startDevServer(options: {
   // Note: cfg is re-loaded per-request (not cached) so edits to
   // boardwright.config.js are picked up live. Touch once here to validate
   // the config exists before we start listening.
-  await loadConfig(cwd);
+  const startupCfg = await loadConfig(cwd);
+
+  // Output directories the watcher must ignore. Render writes to ./out,
+  // export to ./out/export — both inside cwd. Without this, every PNG/frame
+  // written during a render or video export fires a chokidar event, which
+  // broadcasts an SSE soft-reload to every open browser tab and makes the
+  // canvas flicker (elements come and go) for the full duration of the run.
+  // For motion exports that's hundreds of frame writes per second.
+  const ignoredOutDirs = new Set<string>([
+    resolve(cwd, "out"),
+    resolve(cwd, startupCfg.render?.out ?? "./out"),
+  ]);
 
   // Codex reads project guidance from AGENTS.md (root). Generate it from
   // MAIN_SYSTEM_APPEND + the canvas's installed SKILL.md files so the same
@@ -209,18 +227,21 @@ export async function startDevServer(options: {
       try { res.end(); } catch { /* ignore */ }
     }
   });
+  const getServerUrl = (): string => `http://${host}:${boundPort}`;
+
   app.use("/api/chat/provider", (req, res) => {
     try {
-      handleChatProviderRequest(req, res, { cwd, provider });
+      handleChatProviderRequest(req, res, { cwd, provider, getServerUrl });
     } catch (err) {
       console.warn("[api/chat/provider] handler threw:", err);
       try { res.end(); } catch { /* ignore */ }
     }
   });
+
   app.use("/api/chat", async (req, res) => {
     console.log(`[api/chat] ${req.method} received`);
     try {
-      await handleChatRequest(req, res, { cwd, provider });
+      await handleChatRequest(req, res, { cwd, provider, getServerUrl });
     } catch (err) {
       console.warn("[api/chat] handler threw:", err);
       try { res.end(); } catch { /* ignore */ }
@@ -242,11 +263,12 @@ export async function startDevServer(options: {
     }
     const cfg = await loadConfig(cwd);
     const boardName = parseBoardQuery(url);
+    const videoName = parseVideoQuery(url);
 
-    // Overview: /  without ?board=. Renders the empty-state HTML when no
-    // boards exist, so the bare canvas template (which only shows "loading…")
-    // is never served at the root.
-    if (!boardName) {
+    // Overview: /  without ?board= or ?video=. Renders the empty-state HTML
+    // when no boards exist, so the bare canvas template (which only shows
+    // "loading…") is never served at the root.
+    if (!boardName && !videoName) {
       res.setHeader("Content-Type", "text/html; charset=utf-8");
       res.setHeader("Cache-Control", "no-store");
       res.end(renderOverviewHtml(cfg));
@@ -260,9 +282,31 @@ export async function startDevServer(options: {
       return;
     }
     const raw = await readFile(canvasPath, "utf-8");
+    const isRender = /[?&]_render=1(&|$)/.test(url);
+
+    if (videoName) {
+      const video = findVideo(cfg, videoName);
+      if (!video) {
+        res.statusCode = 404;
+        res.end(`video "${videoName}" not found in boardwright.config.js`);
+        return;
+      }
+      // Legacy projects scaffolded before videos shipped won't have
+      // animations.jsx on disk — copy the shipped template in on demand so
+      // the Stage runtime resolves. Idempotent + silent.
+      try {
+        const { ensureAnimationsJs } = await import("../commands/video-ops.js");
+        await ensureAnimationsJs(cwd);
+      } catch { /* non-fatal — the video will just crash client-side */ }
+      const rendered = renderVideoCanvasHtml(raw, video, isRender);
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.setHeader("Cache-Control", "no-store");
+      res.end(rendered);
+      return;
+    }
+
     const resolved = boardName ?? cfg.boards[0]?.name ?? "hello";
     const bpLabel = parseBreakpointQuery(url);
-    const isRender = /[?&]_render=1(&|$)/.test(url);
     const rendered = renderCanvasHtml(raw, cfg, resolved, bpLabel, isRender);
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader("Cache-Control", "no-store");
@@ -276,8 +320,11 @@ export async function startDevServer(options: {
       // Prevent Chrome from serving stale JSX/JS/JSON after we patch files on
       // disk (e.g. the "Save" button in the Controls panel writes to boards/
       // then fires a reload; without this, F5 could return a cached response).
-      setHeaders: (res) => {
+      setHeaders: (res, path) => {
         res.setHeader("Cache-Control", "no-store");
+        if (path.endsWith(".lottie")) {
+          res.setHeader("Content-Type", "application/vnd.lottie");
+        }
       },
     }),
   );
@@ -310,11 +357,18 @@ export async function startDevServer(options: {
   boundPort = typeof addr === "object" && addr ? addr.port : port;
 
   const watcher = chokidar.watch(cwd, {
-    ignored: (p) =>
-      p.includes("/node_modules/") ||
-      p.includes("/.git/") ||
-      p.includes("/dist/") ||
-      p.endsWith(".DS_Store"),
+    ignored: (p) => {
+      if (
+        p.includes("/node_modules/") ||
+        p.includes("/.git/") ||
+        p.includes("/dist/") ||
+        p.endsWith(".DS_Store")
+      ) return true;
+      for (const dir of ignoredOutDirs) {
+        if (p === dir || p.startsWith(dir + "/")) return true;
+      }
+      return false;
+    },
     ignoreInitial: true,
   });
 
@@ -322,27 +376,76 @@ export async function startDevServer(options: {
   let pendingSoft = false;
   let pendingBoards = false;
   let pendingFull = false;
-  const scheduleReload = (kind: "soft" | "boards" | "full") => {
-    if (kind === "soft") pendingSoft = true;
-    else if (kind === "boards") pendingBoards = true;
+  // When a "soft" reload is scheduled with a scope (frame key like
+  // "board:foo" / "video:bar"), we collect those keys here and only broadcast
+  // a targeted reload. If any soft call has no scope (or explicit "all"), we
+  // fall back to an unscoped reload that refreshes every iframe. This keeps
+  // edits to one board's .jsx from re-rendering every other board/video on
+  // the overview.
+  let pendingAllScope = false;
+  const pendingScopedKeys = new Set<string>();
+  const scheduleReload = (
+    kind: "soft" | "boards" | "full",
+    scope?: string,
+  ) => {
+    if (kind === "soft") {
+      pendingSoft = true;
+      if (scope) pendingScopedKeys.add(scope);
+      else pendingAllScope = true;
+    } else if (kind === "boards") pendingBoards = true;
     else if (kind === "full") pendingFull = true;
     if (reloadTimer) clearTimeout(reloadTimer);
     reloadTimer = setTimeout(() => {
-      const events: string[] = [];
+      const events: { name: string; data: string }[] = [];
       if (pendingFull) {
-        events.push("full-reload");
+        events.push({ name: "full-reload", data: "{}" });
       } else {
-        if (pendingBoards) events.push("boards-updated");
-        if (pendingSoft) events.push("reload");
+        if (pendingBoards) events.push({ name: "boards-updated", data: "{}" });
+        if (pendingSoft) {
+          const data =
+            !pendingAllScope && pendingScopedKeys.size > 0
+              ? JSON.stringify({
+                  scope: "keys",
+                  keys: Array.from(pendingScopedKeys),
+                })
+              : JSON.stringify({ scope: "all" });
+          events.push({ name: "reload", data });
+        }
       }
       pendingSoft = pendingBoards = pendingFull = false;
+      pendingAllScope = false;
+      pendingScopedKeys.clear();
       for (const ev of events) {
         for (const client of clients.values()) {
-          client.res.write(`event: ${ev}\n`);
-          client.res.write("data: {}\n\n");
+          client.res.write(`event: ${ev.name}\n`);
+          client.res.write(`data: ${ev.data}\n\n`);
         }
       }
     }, 80);
+  };
+
+  // Classify a changed file path into a reload scope. Only board/video entry
+  // files (and video scene files) have a narrow scope — edits to shared
+  // components, tokens, or anything else could affect any board, so they
+  // trigger an unscoped reload (returned as null). Re-reads the config on
+  // every call so renamed entries are picked up without a server restart;
+  // failures fall back to unscoped.
+  const classifyScope = async (path: string): Promise<string | null> => {
+    try {
+      const cfg = await loadConfig(cwd);
+      for (const b of cfg.boards) {
+        if (path === resolve(cwd, b.entry)) return `board:${b.name}`;
+      }
+      for (const v of cfg.videos ?? []) {
+        if (path === resolve(cwd, v.entry)) return `video:${v.name}`;
+        for (const s of v.scenes ?? []) {
+          if (path === resolve(cwd, s.entry)) return `video:${v.name}`;
+        }
+      }
+    } catch {
+      // ignore — config may be transiently invalid during edits.
+    }
+    return null;
   };
 
   const tokensSourceAbs = resolve(cwd, TOKENS_SOURCE_REL);
@@ -388,12 +491,48 @@ export async function startDevServer(options: {
       scheduleReload("full");
       return;
     }
-    scheduleReload("soft");
+    // Attempt to narrow the reload to a single board / video so unrelated
+    // iframes don't flicker. Falls back to an unscoped reload (null) for
+    // shared files like components/*.jsx or tokens.js — we can't tell which
+    // boards depend on them without parsing imports.
+    const scope = await classifyScope(path);
+    scheduleReload("soft", scope ?? undefined);
   };
 
   watcher.on("add", onFsChange);
   watcher.on("change", onFsChange);
   watcher.on("unlink", onFsChange);
+
+  const broadcast = (event: string, data = "{}") => {
+    for (const client of clients.values()) {
+      client.res.write(`event: ${event}\n`);
+      client.res.write(`data: ${data}\n\n`);
+    }
+  };
+
+  app.use("/__boardwright/generate-image", async (req, res) => {
+    if (req.method !== "POST") {
+      res.statusCode = 405;
+      res.end("Method Not Allowed");
+      return;
+    }
+    try {
+      const { handleGenerateImageRequest } = await import("./routes/generate-image.js");
+      await handleGenerateImageRequest(req, res, cwd, broadcast);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn("[generate-image] handler threw:", err);
+      if (!res.headersSent) {
+        try {
+          res.statusCode = 500;
+          res.setHeader("Content-Type", "application/json; charset=utf-8");
+          res.end(JSON.stringify({ ok: false, reason: msg }));
+        } catch { /* ignore */ }
+      } else {
+        try { res.end(); } catch { /* ignore */ }
+      }
+    }
+  });
 
   return {
     url: `http://${host}:${boundPort}`,
@@ -404,6 +543,7 @@ export async function startDevServer(options: {
       }
       await new Promise<void>((res) => server.close(() => res()));
     },
+    broadcast,
   };
 }
 
@@ -413,6 +553,13 @@ function parseBoardQuery(url: string): string | null {
   const qs = url.slice(qIdx + 1);
   const params = new URLSearchParams(qs);
   return params.get("board");
+}
+
+function parseVideoQuery(url: string): string | null {
+  const qIdx = url.indexOf("?");
+  if (qIdx === -1) return null;
+  const params = new URLSearchParams(url.slice(qIdx + 1));
+  return params.get("video");
 }
 
 function parseBreakpointQuery(url: string): string | null {
@@ -501,6 +648,89 @@ function renderCanvasHtml(
       `<script src="/__boardwright/assets-ui.js"></script>`;
   return template
     .replace("<!--BOARDWRIGHT:BOARD-->", paramsBootstrap + boardTag)
+    .replace("<!--BOARDWRIGHT:ANIMATIONS-->", "")
+    .replace("<!--BOARDWRIGHT:META-->", meta)
+    .replace("<!--BOARDWRIGHT:RELOAD-->", reload);
+}
+
+function renderVideoCanvasHtml(
+  template: string,
+  video: VideoConfig,
+  isRender: boolean,
+): string {
+  // Same legacy-shim as renderCanvasHtml: rewrite text/babel and inject
+  // bw-runtime if missing, so videos work in canvases scaffolded before this
+  // feature shipped.
+  template = template.replace(
+    /type=(["'])text\/babel\1/g,
+    'type="text/bw-jsx"',
+  );
+  if (template.indexOf("/__boardwright/bw-runtime.js") === -1) {
+    template = template.replace(
+      /(<script[^>]*@babel\/standalone[^>]*><\/script>)/,
+      '$1\n    <script src="/__boardwright/bw-runtime.js"></script>',
+    );
+  }
+
+  // Canvases scaffolded before videos shipped don't have the ANIMATIONS
+  // placeholder; insert one right before the BOARD slot so the rest of the
+  // injection works.
+  if (template.indexOf("<!--BOARDWRIGHT:ANIMATIONS-->") === -1) {
+    template = template.replace(
+      "<!--BOARDWRIGHT:BOARD-->",
+      "<!--BOARDWRIGHT:ANIMATIONS-->\n\n    <!--BOARDWRIGHT:BOARD-->",
+    );
+  }
+
+  // Pull in <Stage>, <Sprite>, easings — all the framework primitives.
+  // Loaded as bw-jsx so the in-browser transpiler picks it up.
+  const animationsTag =
+    `<script type="text/bw-jsx" src="animations.jsx"></script>`;
+
+  // Each scene becomes a top-level component via window.<SceneName> register
+  // (mirrors how boards expose components). Loaded BEFORE the entry so the
+  // entry can reference them.
+  const sceneTags = (video.scenes ?? [])
+    .map((s) => `<script type="text/bw-jsx" data-scene="${escapeAttr(s.name)}" src="${escapeAttr(s.entry)}"></script>`)
+    .join("\n    ");
+
+  // The entry mounts <Stage> and the scene composition root into #root.
+  const entryTag =
+    `<script type="text/bw-jsx" data-video="${escapeAttr(video.name)}" src="${escapeAttr(video.entry)}"></script>`;
+
+  // Inject BW_VIDEO so the entry can read its own metadata at runtime.
+  const paramsBootstrap = `<script>(function(){
+    window.BW_VIDEO = ${JSON.stringify({
+      name: video.name,
+      width: video.width,
+      height: video.height,
+      duration: video.duration,
+      fps: video.fps ?? 30,
+    })};
+  })();</script>`;
+
+  // Render-mode meta — Stage checks for <meta name="boardwright:render"> and
+  // suppresses chrome (autoplay off, no playback bar, no auto-fit) so frame
+  // capture is deterministic.
+  const renderMeta = isRender
+    ? `<meta name="boardwright:render" content="1" />`
+    : "";
+
+  const meta =
+    UI_FONT_HEAD +
+    `<meta name="boardwright:video" content="${escapeAttr(video.name)}" data-width="${video.width}" data-height="${video.height}" data-duration="${video.duration}" data-fps="${video.fps ?? 30}" />` +
+    `<meta name="boardwright:entry" content="${escapeAttr(video.entry)}" />` +
+    renderMeta;
+
+  const reload = isRender
+    ? ""
+    : `<script src="/__boardwright/reload.js"></script>` +
+      `<script src="/__boardwright/chat-ui.js"></script>` +
+      `<script src="/__boardwright/assets-ui.js"></script>`;
+
+  return template
+    .replace("<!--BOARDWRIGHT:ANIMATIONS-->", animationsTag)
+    .replace("<!--BOARDWRIGHT:BOARD-->", paramsBootstrap + sceneTags + "\n    " + entryTag)
     .replace("<!--BOARDWRIGHT:META-->", meta)
     .replace("<!--BOARDWRIGHT:RELOAD-->", reload);
 }

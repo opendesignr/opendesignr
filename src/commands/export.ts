@@ -2,7 +2,9 @@ import { relative } from "node:path";
 import { runExport } from "../export/pipeline.js";
 import {
   parseExportFormats,
+  parseExportMotionAt,
   parseFigmaMode,
+  parsePositiveIntOption,
   parseReactStyle,
   parseResponsiveMode,
 } from "../export/options.js";
@@ -18,6 +20,9 @@ export interface ExportCommandOptions {
   reactStyle?: string;
   figmaMode?: string;
   responsive?: string;
+  motionAt?: string;
+  motionDuration?: string | number;
+  motionFps?: string | number;
   open?: boolean;
 }
 
@@ -28,6 +33,9 @@ export async function runExportCommand(
   const reactStyle = parseReactStyle(opts.reactStyle);
   const figmaMode = parseFigmaMode(opts.figmaMode);
   const responsive = parseResponsiveMode(opts.responsive);
+  const motionAt = parseExportMotionAt(opts.motionAt);
+  const motionDuration = parsePositiveIntOption("motion-duration", opts.motionDuration, { min: 1, max: 60_000 });
+  const motionFps = parsePositiveIntOption("motion-fps", opts.motionFps, { min: 1, max: 60 });
 
   const results = await runExport({
     board: opts.board,
@@ -40,6 +48,9 @@ export async function runExportCommand(
     reactStyle,
     figmaMode,
     responsive,
+    motionAt,
+    motionDuration,
+    motionFps,
   });
 
   const cwd = process.cwd();

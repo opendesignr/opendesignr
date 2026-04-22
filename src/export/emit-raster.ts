@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import type { EmitterContext, ExportArtifact } from "./pipeline.js";
+import { prepareRenderedPage } from "../render/motion.js";
 
 /**
  * Raster emitters: PNG, JPEG, PDF. Each launches Playwright, navigates to
@@ -37,23 +38,7 @@ export async function emitRaster(
     const page = await context.newPage();
     const url = `${serverUrl}/?board=${encodeURIComponent(board.name)}&_render=1`;
     await page.goto(url, { waitUntil: "load", timeout: 30_000 });
-    await page.waitForFunction(
-      () => {
-        const root = document.getElementById("root");
-        return !!root && root.childElementCount > 0;
-      },
-      null,
-      { timeout: 30_000 },
-    );
-    await page.evaluate(() => {
-      const root = document.getElementById("root");
-      if (root) root.style.transform = "none";
-      document.body.style.padding = "0";
-      document.body.style.background = "#ffffff";
-      const hud = document.getElementById("boardwright-hud");
-      if (hud) hud.style.display = "none";
-    });
-    await page.waitForTimeout(200);
+    await prepareRenderedPage(page, { motionAt: ctx.motionAt });
 
     const suffix = format !== "pdf" && scale > 1 ? `@${scale}x` : "";
     const ext = format === "jpeg" ? "jpg" : format;

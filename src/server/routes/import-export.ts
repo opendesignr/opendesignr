@@ -3,7 +3,9 @@ import { runImport } from "../../commands/import.js";
 import { runExport } from "../../export/pipeline.js";
 import {
   filterExportFormats,
+  parseExportMotionAt,
   parseFigmaMode,
+  parsePositiveIntOption,
   parseReactStyle,
   parseResponsiveMode,
 } from "../../export/options.js";
@@ -42,6 +44,9 @@ interface ExportPayload {
   reactStyle?: string;
   figmaMode?: string;
   responsive?: string;
+  motionAt?: string | number;
+  motionDuration?: number;
+  motionFps?: number;
   out?: string;
   allBoards?: boolean;
   stream?: boolean;
@@ -123,6 +128,9 @@ async function handleExport(
       reactStyle: parseReactStyle(payload.reactStyle),
       figmaMode: parseFigmaMode(payload.figmaMode),
       responsive: parseResponsiveMode(payload.responsive),
+      motionAt: parseExportMotionAt(payload.motionAt),
+      motionDuration: parsePositiveIntOption("motion-duration", payload.motionDuration, { min: 1, max: 60_000 }),
+      motionFps: parsePositiveIntOption("motion-fps", payload.motionFps, { min: 1, max: 60 }),
       reuseServerUrl: `http://${hostHeader}`,
     };
 

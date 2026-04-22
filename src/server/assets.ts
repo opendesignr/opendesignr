@@ -14,6 +14,8 @@ const MIME_BY_EXT: Record<string, string> = {
   ".webp": "image/webp",
   ".avif": "image/avif",
   ".svg": "image/svg+xml",
+  ".json": "application/json",
+  ".lottie": "application/vnd.lottie",
   ".bmp": "image/bmp",
   ".ico": "image/x-icon",
   ".pdf": "application/pdf",

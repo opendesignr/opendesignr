@@ -1,8 +1,18 @@
 import { spawn } from "node:child_process";
-import { readdir, readFile, mkdir } from "node:fs/promises";
+import { cp, readdir, readFile, mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { ok, note } from "./board-ops.js";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+
+/** Built-in skills that ship INSIDE the Boardwright template (not from the
+ * external curated catalog). These are the skills `init` copies into
+ * .claude/skills/ when scaffolding a fresh canvas. Refreshing re-copies them
+ * so projects created before a new CLI version pick up updated guidance
+ * (e.g. new Videos section). */
+const BUILTIN_SKILLS = ["boardwright-system", "boardwright-tokens"];
 
 // Curated skill catalog — name → GitHub tree URL. `npx skills add <url>` clones
 // the skill into <cwd>/.claude/skills/<name>/ and the @anthropic-ai/claude-agent-sdk
@@ -28,12 +38,18 @@ const CATALOG: Record<string, { url: string; summary: string }> = {
     summary:
       "React component-hygiene rules (memoization, composition, re-render traps).",
   },
+  "dotlottie-web": {
+    url: "https://github.com/LottieFiles/dotlottie-web",
+    summary:
+      "Official LottieFiles dotLottie guidance — DotLottie runtime, .lottie assets, state machines, themes, slots, and performance.",
+  },
 };
 
 const DEFAULT_INSTALL = [
   "frontend-design",
   "web-design-guidelines",
   "ui-ux-pro-max",
+  "dotlottie-web",
 ];
 
 export interface SkillsInstallOptions {
@@ -57,6 +73,10 @@ export async function runSkillsInstall(
       throw new Error(
         `unknown skill "${name}". Known: ${known}. To install a skill not in the catalog, run:\n  npx skills add <github-url>`,
       );
+    }
+    if (existsSync(resolve(skillsDir, name, "SKILL.md"))) {
+      note(`skill ${name} already installed`);
+      continue;
     }
     note(`installing ${name} from ${entry.url}`);
     await runNpx(["skills", "add", entry.url, "-y"], cwd);
@@ -92,6 +112,50 @@ export async function runSkillsList(): Promise<void> {
   if (shown === 0) {
     note("no SKILL.md files found — run `boardwright skills install`");
   }
+}
+
+/** Re-copy the built-in SKILL.md files from the shipped template into the
+ * current project so existing canvases pick up guidance added in newer CLI
+ * versions (e.g. Videos / Stage / Sprite). Overwrites the in-project copies
+ * — safe because these skills are authored by Boardwright, not the user. */
+export async function runSkillsRefreshBuiltin(): Promise<void> {
+  const cwd = process.cwd();
+  const templateSkillsDir = resolve(__dirname, "../template/.claude/skills");
+  if (!existsSync(templateSkillsDir)) {
+    throw new Error(
+      `template skills dir missing at ${templateSkillsDir} — reinstall boardwright.`,
+    );
+  }
+  const projectSkillsDir = resolve(cwd, ".claude/skills");
+  await mkdir(projectSkillsDir, { recursive: true });
+
+  let refreshed = 0;
+  for (const name of BUILTIN_SKILLS) {
+    const src = resolve(templateSkillsDir, name);
+    if (!existsSync(src)) {
+      note(`skip ${name} — not in template`);
+      continue;
+    }
+    const dst = resolve(projectSkillsDir, name);
+    await cp(src, dst, { recursive: true, force: true });
+    ok(`refreshed ${name}`);
+    refreshed++;
+  }
+  // Also refresh animations.jsx (zero-build, but the video runtime moves with
+  // the CLI — SKILL.md docs would drift from behavior otherwise). Idempotent
+  // via cp + force.
+  const animSrc = resolve(__dirname, "../template/animations.jsx");
+  const animDst = resolve(cwd, "animations.jsx");
+  if (existsSync(animSrc)) {
+    await cp(animSrc, animDst, { force: true });
+    ok(`refreshed animations.jsx (video framework)`);
+  }
+
+  if (refreshed === 0) {
+    note("no built-in skills refreshed");
+    return;
+  }
+  note(`done — reload your chat drawer / restart Claude Code for the agent to pick up the new skill text.`);
 }
 
 export async function runSkillsCatalog(): Promise<void> {

@@ -23,3 +23,5 @@ export {
   toolPatchLoc,
   toolPatchSelectedStyle,
 } from "./selection/style.js";
+export { toolGenerateImageForElement } from "./selection/image-gen.js";
+export type { GenerateImageArgs } from "./selection/image-gen.js";

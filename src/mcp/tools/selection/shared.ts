@@ -4,6 +4,11 @@ export interface SelectionItem {
   tag?: string | null;
   rect?: { x: number; y: number; w: number; h: number } | null;
   styles?: Record<string, string> | null;
+  saveHint?: { text?: string | null; loc?: string | null } | null;
+  instanceKey?: string | number | null;
+  instanceLoc?: string | null;
+  callerLoc?: string | null;
+  overrideInstance?: boolean | null;
 }
 
 export interface SelectionCache {

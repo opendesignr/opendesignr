@@ -1,14 +1,14 @@
 import { resolve } from "node:path";
 import { writeFile } from "node:fs/promises";
-import type { BoardwrightConfig, BoardConfig } from "../config.js";
+import type { BoardwrightConfig, BoardConfig, VideoConfig } from "../config.js";
 import { loadConfig } from "../config.js";
 
 export const CONFIG_FILENAME = "boardwright.config.js";
 
-const NAME_RE = /^[a-z][a-z0-9-]*$/;
+export const KEBAB_NAME_RE = /^[a-z][a-z0-9-]*$/;
 
 export function validateBoardName(name: string): void {
-  if (!NAME_RE.test(name)) {
+  if (!KEBAB_NAME_RE.test(name)) {
     throw new Error(
       `invalid board name "${name}" — must be lowercase kebab-case (e.g. "my-board-2")`,
     );
@@ -108,6 +108,36 @@ export function serializeConfig(cfg: BoardwrightConfig): string {
     lines.push("    },");
   }
   lines.push("  ],");
+
+  const videos: VideoConfig[] = cfg.videos ?? [];
+  if (videos.length > 0) {
+    lines.push("  videos: [");
+    for (const v of videos) {
+      lines.push("    {");
+      lines.push(`      name: ${JSON.stringify(v.name)},`);
+      lines.push(`      entry: ${JSON.stringify(v.entry)},`);
+      lines.push(`      width: ${v.width},`);
+      lines.push(`      height: ${v.height},`);
+      lines.push(`      duration: ${v.duration},`);
+      if (typeof v.fps === "number") {
+        lines.push(`      fps: ${v.fps},`);
+      }
+      const scenes = v.scenes ?? [];
+      if (scenes.length > 0) {
+        lines.push(`      scenes: [`);
+        for (const s of scenes) {
+          const startPart = typeof s.start === "number" ? `, start: ${s.start}` : "";
+          const endPart = typeof s.end === "number" ? `, end: ${s.end}` : "";
+          lines.push(`        { name: ${JSON.stringify(s.name)}, entry: ${JSON.stringify(s.entry)}${startPart}${endPart} },`);
+        }
+        lines.push(`      ],`);
+      }
+      lines.push("    },");
+    }
+    lines.push("  ],");
+  } else {
+    lines.push("  videos: [],");
+  }
 
   const server = cfg.server ?? {};
   lines.push("  server: {");

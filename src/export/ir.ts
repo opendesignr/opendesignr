@@ -4,6 +4,7 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { resolve, relative, join } from "node:path";
 import type { BoardConfig } from "../config.js";
 import { flattenTokens } from "../tokens/sync.js";
+import { prepareRenderedPage } from "../render/motion.js";
 
 export interface BoardIRComputed {
   display: string;
@@ -83,6 +84,12 @@ export interface BoardIRBreakpointCapture {
   dom: BoardIRNode[];
 }
 
+export interface BoardIRMotionItem {
+  id: string;
+  type: string;
+  durationMs: number;
+}
+
 export interface BoardIR {
   meta: {
     name: string;
@@ -105,6 +112,10 @@ export interface BoardIR {
   componentInstances: BoardIRComponentInstance[];
   components: Record<string, string>;
   designSystems: { slug: string; mdRaw: string }[];
+  motion?: {
+    durationMs: number;
+    items: BoardIRMotionItem[];
+  };
   /** One entry per `board.breakpoints[]` (if any). Missing when the board
    * declares no breakpoints. Order matches config (biggest-first by
    * convention), so callers can treat [0] as the widest override and cascade
@@ -147,22 +158,7 @@ export async function extractIR(opts: ExtractIROptions): Promise<BoardIR> {
       const bpPart = bpLabel ? `&bp=${encodeURIComponent(bpLabel)}` : "";
       const url = `${opts.serverUrl}/?board=${encodeURIComponent(opts.board.name)}&_render=1${bpPart}`;
       await page.goto(url, { waitUntil: "load", timeout: 30_000 });
-      await page.waitForFunction(
-        () => {
-          const root = document.getElementById("root");
-          return !!root && root.childElementCount > 0;
-        },
-        null,
-        { timeout: 30_000 },
-      );
-      await page.evaluate(() => {
-        const root = document.getElementById("root");
-        if (root) root.style.transform = "none";
-        document.body.style.padding = "0";
-        const hud = document.getElementById("boardwright-hud");
-        if (hud) hud.style.display = "none";
-      });
-      await page.waitForTimeout(150);
+      await prepareRenderedPage(page, { motionAt: "end", background: "" });
       return page.evaluate(() => {
         const KEYS = [
           "display", "flexDirection", "flexWrap", "justifyContent", "alignItems",
@@ -225,6 +221,19 @@ export async function extractIR(opts: ExtractIROptions): Promise<BoardIR> {
 
     // Base capture (no bp, board's authored size).
     const dom = await loadAndWalk(null, opts.board.width, opts.board.height);
+    const motion = await page.evaluate(() => {
+      const bw = (window as unknown as {
+        __bwMotion?: {
+          duration?: () => number;
+          snapshot?: () => Array<{ id: string; type: string; durationMs: number }>;
+        };
+      }).__bwMotion;
+      if (!bw || typeof bw.duration !== "function") return undefined;
+      return {
+        durationMs: bw.duration(),
+        items: typeof bw.snapshot === "function" ? bw.snapshot() : [],
+      };
+    });
 
     // Per-breakpoint captures (if any). Sorted biggest-first so the cascade
     // matches `@media (max-width: X)` expectations.
@@ -265,6 +274,7 @@ export async function extractIR(opts: ExtractIROptions): Promise<BoardIR> {
       components,
       designSystems,
     };
+    if (motion && (motion.durationMs > 0 || motion.items.length > 0)) ir.motion = motion;
     if (breakpoints.length > 0) ir.breakpoints = breakpoints;
     return ir;
   } catch (err) {
@@ -339,6 +349,7 @@ function mimeFromExt(name: string): string | undefined {
     ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
     ".gif": "image/gif", ".svg": "image/svg+xml", ".webp": "image/webp",
     ".avif": "image/avif", ".ico": "image/x-icon",
+    ".json": "application/json", ".lottie": "application/vnd.lottie",
     ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf",
     ".otf": "font/otf", ".pdf": "application/pdf",
   };

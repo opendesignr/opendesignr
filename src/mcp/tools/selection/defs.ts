@@ -195,4 +195,39 @@ export const SELECTION_TOOL_DEFS = [
       required: ["board", "position"],
     },
   },
+  {
+    name: "generate_image_for_element",
+    description:
+      "Generate an AI image with NVIDIA FLUX.2 [klein] 4B and apply it to a selected element. Defaults to background placement (preserves existing children and sets backgroundImage). Use placement='content' to replace the element's children with a single <img> tag. Prefer this tool over manual image generation when the user asks to create or change a visual for the current selection.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        target: {
+          type: "object",
+          description: "What to target. Defaults to { kind: 'selection' } if omitted.",
+          properties: {
+            kind: { type: "string", enum: ["selection", "loc", "text"] },
+            board: { type: "string" },
+            loc: { type: "string" },
+            text: { type: "string" },
+          },
+        },
+        prompt: {
+          type: "string",
+          description: "Image generation prompt. Be descriptive.",
+        },
+        placement: {
+          type: "string",
+          enum: ["background", "content"],
+          description: "'background' patches inline style backgroundImage. 'content' replaces children with <img />. Default: background.",
+        },
+        width: { type: "number", description: "Desired width in pixels." },
+        height: { type: "number", description: "Desired height in pixels." },
+        seed: { type: "number", description: "Generation seed. Default 0." },
+        steps: { type: "number", enum: [1, 2, 3, 4], description: "Inference steps. Default 4." },
+        assetName: { type: "string", description: "Optional base name for the saved PNG file." },
+      },
+      required: ["prompt"],
+    },
+  },
 ];

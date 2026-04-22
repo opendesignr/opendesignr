@@ -1,6 +1,7 @@
 import { loadConfig, findBoard } from "../config.js";
 import { startDevServer } from "../server/dev-server.js";
 import { createCapturer } from "../render/capture.js";
+import { parseMotionAt, type MotionAt } from "../render/motion.js";
 import { resolve } from "node:path";
 
 export interface RenderOptions {
@@ -8,6 +9,7 @@ export interface RenderOptions {
   out?: string;
   scale: number;
   port: number;
+  motionAt?: string | MotionAt;
 }
 
 export async function runRender(opts: RenderOptions): Promise<void> {
@@ -51,6 +53,7 @@ export async function runRender(opts: RenderOptions): Promise<void> {
         board,
         outDir,
         scale: opts.scale,
+        motionAt: parseMotionAt(opts.motionAt),
       });
       const ms = Date.now() - t0;
       console.log(

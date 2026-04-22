@@ -47,6 +47,7 @@ boardwright render                  # render every board → ./out/<name>.png
 boardwright render --board hello    # single board
 boardwright render --out ./exports  # custom output dir
 boardwright render --scale 2        # retina (./out/hello@2x.png)
+boardwright render --motion-at end  # capture start | end | milliseconds
 
 boardwright add hello-v2 --from hello          # new board, optionally from existing
 boardwright duplicate hello hello-v2           # explicit copy
@@ -56,6 +57,10 @@ boardwright remove hello-final                 # drops jsx + config entry
 
 boardwright handoff og-card --target "SwiftUI Home screen"
 #   → ./out/handoff/og-card/ { bundle.md, board.jsx, tokens.js, components/, render.png }
+
+boardwright export og-card --format frames --motion-duration 1200 --motion-fps 30
+boardwright export og-card --format gif    --motion-duration 1200 --motion-fps 24
+boardwright export og-card --format mp4    --motion-duration 1200 --motion-fps 30
 ```
 
 ## Live sliders (BOARD_CONTROLS)
@@ -160,27 +165,29 @@ Visit `http://localhost:8765/?board=og-card`.
 
 The browser chat drawer routes through `@anthropic-ai/claude-agent-sdk`, which auto-loads **agent skills** (SKILL.md files) from `.claude/skills/` in your canvas. Skills give Claude structured, opinionated knowledge instead of letting it improvise — so "design a hero" produces consistent output across sessions.
 
-Every `boardwright init` scaffolds two bundled skills:
+Every `boardwright init` scaffolds bundled system skills:
 
 - **`boardwright-system`** — how the canvas actually works: `window.*` globals, the CLI, BOARD_CONTROLS, JSX well-formedness rules.
 - **`boardwright-tokens`** — token discipline: never hardcode colors/spacing/radius/shadows/fonts, always read `T.color.*` etc.
+- **`dotlottie-web`** — official LottieFiles dotLottie guidance for `window.Lottie`, `.lottie` assets, state machines, themes, slots, and motion export.
 
 Install curated UI/UX skills on top:
 
 ```bash
-boardwright skills install                   # defaults: frontend-design + web-design-guidelines
+boardwright skills install                   # defaults include dotlottie-web
 boardwright skills install react-best-practices
 boardwright skills catalog                   # show curated list with URLs
 boardwright skills list                      # show what's installed
 ```
 
-Bundled catalog (first three install by default with `init` — use `init --no-skills` to opt out):
+Bundled catalog (default set installs with `init` — use `init --no-skills` to opt out):
 
 | Skill | Source | Notes |
 |---|---|---|
 | `frontend-design` | `anthropics/skills` | Framework-agnostic aesthetic direction — type, layout, color, motion. |
 | `web-design-guidelines` | `vercel-labs/agent-skills` | 100+ UI / UX / a11y audit rules. |
 | `ui-ux-pro-max` | `nextlevelbuilder/ui-ux-pro-max-skill` | Design intelligence pack: 67 UI styles, 161 palettes, 57 font pairings, 99 UX rules. |
+| `dotlottie-web` | `LottieFiles/dotlottie-web` | Official dotLottie runtime guidance for web Lottie animations. |
 | `react-best-practices` | `vercel-labs/agent-skills` | React component-hygiene rules. |
 
 Author your own skill any time — drop a new folder under `.claude/skills/<name>/SKILL.md` with YAML frontmatter (`name`, `description`) and markdown body. The chat drawer picks it up automatically on the next message.

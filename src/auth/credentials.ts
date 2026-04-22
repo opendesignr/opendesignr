@@ -15,6 +15,7 @@ const CRED_FILE = resolve(CRED_DIR, "credentials.json");
 export interface Credentials {
   anthropic_api_key?: string;
   nvidia_api_key?: string;
+  opencode_api_key?: string;
 }
 
 export function readCredentials(): Credentials {
@@ -60,6 +61,29 @@ export function clearNvidiaKey(): void {
     writeFileSync(CRED_FILE, JSON.stringify(c, null, 2), { mode: 0o600 });
     chmodSync(CRED_FILE, 0o600);
   }
+}
+
+export function clearOpencodeKey(): void {
+  const c = readCredentials();
+  delete c.opencode_api_key;
+  if (Object.keys(c).length === 0) {
+    clearCredentials();
+  } else {
+    mkdirSync(CRED_DIR, { recursive: true, mode: 0o700 });
+    writeFileSync(CRED_FILE, JSON.stringify(c, null, 2), { mode: 0o600 });
+    chmodSync(CRED_FILE, 0o600);
+  }
+}
+
+/**
+ * Resolve the OpenCode Go API key from env or credentials file.
+ * Looks at BOARDWRIGHT_OPENCODE_API_KEY (preferred).
+ */
+export function resolveOpencodeApiKey(): string | null {
+  const envKey = process.env.BOARDWRIGHT_OPENCODE_API_KEY;
+  if (envKey) return envKey;
+  const stored = readCredentials().opencode_api_key;
+  return stored ?? null;
 }
 
 /**

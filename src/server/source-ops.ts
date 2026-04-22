@@ -277,3 +277,48 @@ export function replaceElementText(
   const safe = newText.replace(/[{}]/g, (c) => `{'${c}'}`);
   return { patched: before + safe + after, changed: true };
 }
+
+// Replace all children of a matched element with a single <img /> tag.
+// For self-closing HTML elements (lowercase name) we convert to a paired tag.
+// Self-closing components (PascalCase) are rejected because their children
+// handling is unpredictable.
+export function replaceElementChildren(
+  src: string,
+  hint: RangeHint,
+  imgSrc: string,
+  imgAlt?: string,
+): OpResult {
+  const { range, reason } = findElementRange(src, hint);
+  if (!range) return { patched: src, changed: false, reason };
+
+  const altAttr = imgAlt ? ` alt="${imgAlt.replace(/"/g, '&quot;')}"` : "";
+  const imgTag = `<img src="${imgSrc.replace(/"/g, '&quot;')}"${altAttr} />`;
+
+  if (range.isSelfClosing) {
+    // Self-closing: decide whether it's an HTML element or a component.
+    const isComponent = /^[A-Z]/.test(range.name);
+    if (isComponent) {
+      return {
+        patched: src,
+        changed: false,
+        reason: `self-closing component <${range.name} /> cannot reliably host children — convert to a paired tag manually`,
+      };
+    }
+    // HTML self-closing: convert to paired tag with the img as children.
+    const openTag = src.slice(range.openStart, range.openEnd + 1);
+    const paired = openTag.replace(/\s*\/>$/, ">") + imgTag + `</${range.name}>`;
+    return {
+      patched: src.slice(0, range.openStart) + paired + src.slice(range.closeEnd + 1),
+      changed: true,
+    };
+  }
+
+  const closeTagStart = src.lastIndexOf("</", range.closeEnd - 1);
+  if (closeTagStart === -1 || closeTagStart <= range.openEnd) {
+    return { patched: src, changed: false, reason: "couldn't locate close tag for children replace" };
+  }
+
+  const before = src.slice(0, range.openEnd + 1);
+  const after = src.slice(closeTagStart);
+  return { patched: before + imgTag + after, changed: true };
+}

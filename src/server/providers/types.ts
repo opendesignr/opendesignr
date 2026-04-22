@@ -1,13 +1,23 @@
-export type ProviderId = "claude" | "codex" | "nvidia";
+export type ProviderId = "claude" | "codex" | "nvidia" | "opencode";
+
+export interface AttachedFile {
+  name: string;
+  path: string;
+  url: string;
+  mime: string;
+  size: number;
+}
 
 export interface ProviderTurnInput {
   prompt: string;
   cwd: string;
+  serverUrl: string;
   systemAppend: string;
   resumeId?: string;
   readOnly?: boolean;
   reqId: string;
   label: "main" | "review" | "fix";
+  files?: AttachedFile[];
 }
 
 export type NormalizedEvent =

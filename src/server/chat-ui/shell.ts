@@ -177,7 +177,7 @@ export const CHAT_SHELL_SCRIPT = String.raw`
     'border-top:1px solid var(--bw-line-subtle);padding:var(--bw-s-3) var(--bw-s-4);background:var(--bw-bg-0);'
   );
   var inputWrap = el('div',
-    'display:flex;gap:var(--bw-s-2);align-items:flex-end;' +
+    'display:flex;gap:var(--bw-s-2);align-items:center;' +
     'background:var(--bw-bg-2);border:1px solid var(--bw-line);border-radius:var(--bw-r-lg);padding:8px 10px;' +
     'transition:border-color var(--bw-dur-fast) var(--bw-ease);'
   );
@@ -263,7 +263,7 @@ export const CHAT_SHELL_SCRIPT = String.raw`
 
   var hint = el('div',
     'font-size:11px;color:var(--bw-fg-subtle);margin-top:8px;padding:0 2px;' +
-    'display:flex;align-items:center;gap:6px;letter-spacing:0.1px;',
+    'display:flex;align-items:center;justify-content:center;gap:6px;letter-spacing:0.1px;',
     ''
   );
   // Render key hints as styled kbd-ish chips for readability.

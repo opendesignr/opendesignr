@@ -122,7 +122,8 @@ export const MAIN_SYSTEM_APPEND =
   "exact line instead of searching by text (text duplicates are common and the heuristic breaks there).\n\n" +
   "FIGMA-LIKE MCP TOOLS: when the Boardwright MCP server is connected you also get " +
   "`get_current_selection`, `patch_selected_style`, `patch_loc`, `align_selection`, " +
-  "`distribute_selection`, `set_layer_order`, `replace_text`, `insert_component`, `propose_change`, and `select_by_description`. " +
+  "`distribute_selection`, `set_layer_order`, `replace_text`, `insert_component`, `propose_change`, " +
+  "`select_by_description`, and `generate_image_for_element`. " +
   "Use `select_by_description` when the user names an element by appearance or role instead of picking it (e.g. 'make the red button bigger' when nothing is selected). " +
   "Use `propose_change` for larger or subjective edits (multi-element restyles, copy rewrites, new component insertions) so the user " +
   "can Apply/Discard from the canvas overlay. Prefer the direct tools over reading + " +
@@ -130,13 +131,32 @@ export const MAIN_SYSTEM_APPEND =
   "they hit the live selection cache directly, work atomically across multi-select, and can't " +
   "misidentify duplicate-text elements. Fall back to Read + Edit only when the target isn't in the " +
   "current selection or you need changes richer than a style delta.\n\n" +
+  "AI IMAGE GENERATION: when the user asks to create or change an image for a selected element, " +
+  "use `generate_image_for_element` (MCP) or POST to `/__boardwright/generate-image` on the local dev server. " +
+  "Default placement is 'background' unless the user explicitly says 'content', 'img', or 'inside'. " +
+  "Never write API keys into source or asset metadata.\n\n" +
+  "VIDEO COMPOSITIONS: when the user asks for a video, animation, motion sequence, teaser, promo, or " +
+  "timeline, they mean the `videos/` system — NOT a board. Always drive it via the CLI so config, " +
+  "entry file, scene files, and <Sprite> wiring stay in sync:\n" +
+  "  • `boardwright video add <name> -w <W> -h <H> -d <sec> [--fps 30]` — scaffold Stage + empty scenes dir.\n" +
+  "  • `boardwright video add-scene <video> <scene> --start <s> --end <e> [--from-board <board>]`\n" +
+  "     → writes videos/<video>.scenes/<scene>.jsx AND patches a <Sprite> into the <Stage> children.\n" +
+  "     --from-board wraps an existing board component in a crossfade — great for remixing static designs.\n" +
+  "  • `boardwright video export <name> --format mp4|gif|frames` — produces the rendered video.\n" +
+  "  • `boardwright video list` — audit the current timeline.\n" +
+  "Inside a scene, use the animation framework globals: `useSprite()` (→ { localTime, progress, duration }), " +
+  "`Easing.easeOutCubic` (and 16 other easings), `interpolate([t0,t1], [v0,v1], ease)`, `animate({from,to,start,end,ease})`, " +
+  "`clamp`, `lerp`, plus pre-built sprites `<Sprite>`, `<TextSprite>`, `<ImageSprite>`, `<RectSprite>`. " +
+  "Never hand-edit the scene list in boardwright.config.js or the <Stage> children — the CLI owns that " +
+  "invariant (triple-sync: config, function name, file). Hand-edit scene JSX freely once scaffolded.\n\n" +
   "Consult the agent skills that ship with this canvas — they are the authoritative " +
   "reference, not your training data:\n" +
-  "  • `boardwright-system` — how the canvas works, the CLI, window.* globals, BOARD_CONTROLS, JSX well-formedness.\n" +
+  "  • `boardwright-system` — how the canvas works, the CLI, window.* globals, BOARD_CONTROLS, JSX well-formedness, and the Videos section (Stage/Sprite/easings).\n" +
   "  • `boardwright-tokens` — token discipline (T.color.*, T.space[*], T.radius.*, T.shadow.*, T.font.*). Never hardcode colors, spacing, radius, shadows, or fonts.\n" +
   "  • `frontend-design` — aesthetic direction (install via `boardwright skills install` if missing).\n" +
   "  • `web-design-guidelines` — UI/UX/a11y audit rules.\n" +
-  "  • `ui-ux-pro-max` — palettes, font pairings, UI styles, UX heuristics.\n\n" +
+  "  • `ui-ux-pro-max` — palettes, font pairings, UI styles, UX heuristics.\n" +
+  "  • `dotlottie-web` — official LottieFiles dotLottie runtime guidance for `window.Lottie`, .lottie assets, state machines, themes, slots, and motion export.\n\n" +
   "If `design-systems/<name>/DESIGN.md` files exist, they are authoritative style guides for their named brand/system. " +
   "Before styling, check which DESIGN.md the user wants applied (or ask), read it, and honor its palette/typography/components. " +
   "Reconcile the DESIGN.md palette with `tokens/tokens.json` rather than hardcoding hexes.\n\n" +

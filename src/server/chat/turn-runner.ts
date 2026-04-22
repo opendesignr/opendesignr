@@ -1,4 +1,4 @@
-import type { NormalizedEvent, Provider, ProviderRun } from "../providers/index.js";
+import type { NormalizedEvent, Provider, ProviderRun, AttachedFile } from "../providers/index.js";
 
 export interface TurnOutput {
   sessionId: string | null;
@@ -29,8 +29,10 @@ export interface RunTurnOpts {
   resumeId?: string;
   systemAppend: string;
   cwd: string;
+  serverUrl: string;
   reqId: string;
   label: "main" | "review" | "fix";
+  files?: AttachedFile[];
   events: {
     session?: string;
     text: string;
@@ -59,11 +61,13 @@ export async function runTurn(opts: RunTurnOpts): Promise<TurnOutput> {
   const run = opts.provider.runTurn({
     prompt: opts.prompt,
     cwd: opts.cwd,
+    serverUrl: opts.serverUrl,
     systemAppend: opts.systemAppend,
     resumeId: opts.resumeId,
     readOnly: opts.label === "review",
     reqId: opts.reqId,
     label: opts.label,
+    files: opts.files,
   });
   opts.onRunStart?.(run);
 

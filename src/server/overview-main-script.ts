@@ -10,11 +10,16 @@ import { OVERVIEW_RULERS_SCRIPT } from './overview-client/rulers.js';
 import { OVERVIEW_SELECTION_CORE_SCRIPT } from './overview-client/selection-core.js';
 import { OVERVIEW_SELECTION_TOOLS_SCRIPT } from './overview-client/selection-tools.js';
 import { OVERVIEW_SIDE_PANES_SCRIPT } from './overview-client/side-panes.js';
+import { OVERVIEW_INSPECTOR_SAVE_HINTS_SCRIPT } from './overview-client/inspector/save-hints.js';
 
-export function buildOverviewMainScript(initialBoardsJson: string): string {
+export function buildOverviewMainScript(
+  initialBoardsJson: string,
+  initialVideosJson: string = "[]",
+): string {
   return [
-    buildOverviewBootScript(initialBoardsJson),
+    buildOverviewBootScript(initialBoardsJson, initialVideosJson),
     OVERVIEW_PANEL_ASSETS_SCRIPT,
+    OVERVIEW_INSPECTOR_SAVE_HINTS_SCRIPT,
     OVERVIEW_SELECTION_CORE_SCRIPT,
     OVERVIEW_SELECTION_TOOLS_SCRIPT,
     OVERVIEW_COMMAND_PALETTE_SCRIPT,

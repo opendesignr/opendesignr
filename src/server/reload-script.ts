@@ -154,12 +154,38 @@ export const RELOAD_SCRIPT = `
     setTimeout(postControlsUp, 200);
     return;
   }
+  function myFrameKey() {
+    try {
+      var bm = document.querySelector('meta[name="boardwright:board"]');
+      if (bm && bm.getAttribute('content')) return 'board:' + bm.getAttribute('content');
+      var vm = document.querySelector('meta[name="boardwright:video"]');
+      if (vm && vm.getAttribute('content')) return 'video:' + vm.getAttribute('content');
+    } catch (_) {}
+    return '';
+  }
   try {
     var es = new EventSource('/__boardwright/events');
-    es.addEventListener('reload', schedule);
+    es.addEventListener('reload', function (ev) {
+      // Scoped reload: if the server tells us which board/video actually
+      // changed and this page is viewing a different one, stay put. Falls
+      // through to unconditional reload on missing/malformed scope.
+      try {
+        var data = ev && ev.data ? JSON.parse(ev.data) : null;
+        if (data && data.scope === 'keys' && Array.isArray(data.keys)) {
+          var mine = myFrameKey();
+          if (mine && data.keys.indexOf(mine) === -1) return;
+        }
+      } catch (_) {}
+      schedule();
+    });
     es.addEventListener('full-reload', function () {
       console.log('[boardwright] full reload (config / canvas changed)');
       window.location.reload();
+    });
+    es.addEventListener('asset-refresh', function () {
+      if (window.__bwAssets && typeof window.__bwAssets.refresh === 'function') {
+        window.__bwAssets.refresh();
+      }
     });
     es.onerror = function () { /* auto-reconnect by EventSource */ };
   } catch (e) { console.warn('[boardwright] live-reload unavailable', e); }

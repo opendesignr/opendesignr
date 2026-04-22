@@ -7,6 +7,7 @@ import {
   type ThreadEvent,
   type ThreadItem,
 } from "@openai/codex-sdk";
+import { isReviewableEdit } from "./shared.js";
 import {
   type NormalizedEvent,
   type PreflightResult,
@@ -17,20 +18,7 @@ import {
 
 const CODEX_AUTH_PATH = resolve(homedir(), ".codex", "auth.json");
 
-function isReviewableEdit(filePath: string): boolean {
-  if (!filePath) return false;
-  const p = filePath.toLowerCase();
-  return (
-    p.endsWith(".jsx") ||
-    p.endsWith(".js") ||
-    p.endsWith(".tsx") ||
-    p.endsWith(".ts") ||
-    p.endsWith(".json") ||
-    p.endsWith(".svg")
-  );
-}
-
-function buildCodex(): Codex {
+function buildCodex(serverUrl: string): Codex {
   // Always feed an explicit env so the SDK does not silently inherit
   // OPENAI_API_KEY (which would override the ChatGPT subscription auth
   // stored in ~/.codex/auth.json — see openai/codex#2733). The escape
@@ -43,7 +31,23 @@ function buildCodex(): Codex {
     }
     env[k] = v;
   }
-  return new Codex({ env });
+  // Inject the boardwright stdio MCP server so Codex can call our
+  // selection-aware tools (generate_image_for_element, patch_loc, etc.)
+  // directly instead of shelling out to curl. BOARDWRIGHT_SERVER_URL tells
+  // the spawned mcp process to reuse THIS dev-server (same selection state,
+  // same port) rather than booting a second one on a random port.
+  return new Codex({
+    env,
+    config: {
+      mcp_servers: {
+        boardwright: {
+          command: "npx",
+          args: ["boardwright", "mcp"],
+          env: { BOARDWRIGHT_SERVER_URL: serverUrl },
+        },
+      },
+    },
+  });
 }
 
 let warnedAboutApiKey = false;
@@ -220,7 +224,7 @@ function makeRun(input: ProviderTurnInput): ProviderRun {
 
   async function* iterate(): AsyncGenerator<NormalizedEvent> {
     maybeWarnApiKey();
-    const codex = buildCodex();
+    const codex = buildCodex(input.serverUrl);
     const threadOptions = {
       workingDirectory: input.cwd,
       skipGitRepoCheck: true,

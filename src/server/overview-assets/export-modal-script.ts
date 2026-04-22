@@ -9,7 +9,7 @@ export const EXPORT_MODAL_JS = String.raw`
   var resultEl = document.getElementById('export-result');
   var cancelBtn = document.getElementById('export-cancel');
   var submitBtn = document.getElementById('export-submit');
-  var fmts = ['zip','agent','png','jpeg','pdf','html','react','figma','vite','next'];
+  var fmts = ['zip','agent','png','jpeg','pdf','frames','gif','mp4','html','react','figma','vite','next'];
   var allBoardsToggle = document.getElementById('export-all-boards');
   function getChecked() {
     var out = [];

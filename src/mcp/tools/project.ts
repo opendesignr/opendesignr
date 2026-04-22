@@ -26,6 +26,36 @@ export async function toolListBoards(cwd: string): Promise<CallToolResult> {
   };
 }
 
+export async function toolListVideos(cwd: string): Promise<CallToolResult> {
+  const cfg = await loadConfig(cwd);
+  const videos = cfg.videos ?? [];
+  const summary = videos.map((v) => ({
+    name: v.name,
+    width: v.width,
+    height: v.height,
+    duration: v.duration,
+    fps: v.fps ?? 30,
+    entry: v.entry,
+    scenes: (v.scenes ?? []).map((s) => ({
+      name: s.name,
+      entry: s.entry,
+      start: s.start,
+      end: s.end,
+    })),
+  }));
+  return {
+    content: [
+      {
+        type: "text",
+        text:
+          summary.length === 0
+            ? "No videos configured. Create one with `boardwright video add <name>`."
+            : JSON.stringify(summary, null, 2),
+      },
+    ],
+  };
+}
+
 export async function toolGetTokens(cwd: string): Promise<CallToolResult> {
   if (await hasTokensSource(cwd)) {
     const src = resolve(cwd, TOKENS_SOURCE_REL);

@@ -3,7 +3,8 @@ export const CHAT_SUBMIT_RESTORE_SCRIPT = String.raw`
   // Does not touch the Claude chat SSE stream — this is a pure side-channel.
   function handleSlashExport(raw) {
     var rest = raw.slice('/export'.length).trim();
-    var ALL = ['zip', 'agent', 'html', 'react', 'figma', 'vite', 'next', 'png', 'jpeg', 'pdf'];
+    var ALL = ['zip', 'agent', 'html', 'react', 'figma', 'vite', 'next', 'png', 'jpeg', 'pdf', 'frames', 'gif', 'mp4'];
+    var DEFAULT_ALL = ['zip', 'agent', 'html', 'react', 'figma', 'vite', 'next', 'png', 'jpeg', 'pdf'];
     // Pull out --responsive=scale|breakpoints or -r scale|breakpoints before format parsing.
     var responsive = undefined;
     rest = rest.replace(/(?:^|\s)--responsive=(off|scale|breakpoints)(?=\s|$)/, function (_m, v) { responsive = v; return ''; });
@@ -11,7 +12,7 @@ export const CHAT_SUBMIT_RESTORE_SCRIPT = String.raw`
     rest = rest.trim();
     var formats;
     if (!rest || rest === 'all') {
-      formats = rest === 'all' ? ALL.slice() : ['zip', 'agent'];
+      formats = rest === 'all' ? DEFAULT_ALL.slice() : ['zip', 'agent'];
     } else {
       var tokens = rest.split(/[,\s]+/).map(function (t) { return t.trim(); }).filter(Boolean);
       formats = tokens.filter(function (t) { return ALL.indexOf(t) >= 0; });
@@ -105,6 +106,19 @@ export const CHAT_SUBMIT_RESTORE_SCRIPT = String.raw`
     if (state.open) input.focus();
   }
 
+  function serializableAttachment(a) {
+    if (!a) return null;
+    var out = {};
+    for (var k in a) {
+      if (!Object.prototype.hasOwnProperty.call(a, k)) continue;
+      if (k === 'pickEl') continue;
+      var v = a[k];
+      if (typeof v === 'function') continue;
+      out[k] = v;
+    }
+    return out;
+  }
+
   // Resets the drawer to a blank-slate state: clears the resume session so the
   // next turn starts a fresh Claude Code conversation, drops the transcript
   // buffer so F5 won't replay old bubbles, wipes the DOM, and best-effort
@@ -156,7 +170,7 @@ export const CHAT_SUBMIT_RESTORE_SCRIPT = String.raw`
     state.sending = true;
     setSendBtnStop();
 
-    var sentAttachment = state.attachment;
+    var sentAttachment = serializableAttachment(state.attachment);
     var sentFiles = state.fileAttachments.slice();
     state.attachment = null;
     state.fileAttachments = [];
@@ -167,15 +181,28 @@ export const CHAT_SUBMIT_RESTORE_SCRIPT = String.raw`
     // 'user_message' SSE event as the second frame, and consumeChatStream
     // renders the bubble from that — ensuring reattach after F5 rebuilds it
     // the same way.
-    fetch('/api/chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    var payload;
+    try {
+      payload = JSON.stringify({
         userMessage: text,
         sessionId: state.sessionId,
         attachment: sentAttachment,
         files: sentFiles,
-      }),
+      });
+    } catch (err) {
+      input.value = text;
+      if (sentAttachment) state.attachment = sentAttachment;
+      state.fileAttachments = sentFiles;
+      renderAttachment();
+      showStreamError(err);
+      finishSendButton();
+      return;
+    }
+
+    fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload,
     }).then(consumeChatStream)
       .catch(showStreamError)
       .finally(finishSendButton);

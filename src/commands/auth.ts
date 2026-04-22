@@ -2,6 +2,7 @@ import readline from "node:readline";
 import {
   clearAnthropicKey,
   clearNvidiaKey,
+  clearOpencodeKey,
   maskApiKey,
   readCredentials,
   writeCredentials,
@@ -22,9 +23,14 @@ export interface AuthOptions {
 
 export async function runAuth(opts: AuthOptions): Promise<void> {
   const provider = (opts.provider ?? "claude").toLowerCase();
-  if (provider !== "claude" && provider !== "codex" && provider !== "nvidia") {
+  if (
+    provider !== "claude" &&
+    provider !== "codex" &&
+    provider !== "nvidia" &&
+    provider !== "opencode"
+  ) {
     console.error(
-      `Error: --provider must be "claude", "codex", or "nvidia" (got "${opts.provider}")`,
+      `Error: --provider must be "claude", "codex", "nvidia", or "opencode" (got "${opts.provider}")`,
     );
     process.exit(1);
   }
@@ -36,6 +42,11 @@ export async function runAuth(opts: AuthOptions): Promise<void> {
 
   if (provider === "nvidia") {
     await runNvidiaAuth(opts);
+    return;
+  }
+
+  if (provider === "opencode") {
+    await runOpencodeAuth(opts);
     return;
   }
 
@@ -150,6 +161,59 @@ async function runNvidiaAuth(opts: AuthOptions): Promise<void> {
   );
   console.log(
     "  `boardwright serve --provider nvidia` will route the chat drawer through NVIDIA NIM (default model: z-ai/glm-5.1).",
+  );
+}
+
+async function runOpencodeAuth(opts: AuthOptions): Promise<void> {
+  if (opts.remove) {
+    clearOpencodeKey();
+    console.log("\u001b[32m\u2713\u001b[0m Stored OpenCode Go API key removed.");
+    return;
+  }
+  if (opts.show) {
+    const creds = readCredentials();
+    if (creds.opencode_api_key) {
+      console.log(`OpenCode Go key (stored): ${maskApiKey(creds.opencode_api_key)}`);
+    } else if (process.env.BOARDWRIGHT_OPENCODE_API_KEY) {
+      console.log(
+        `OpenCode Go key (env): ${maskApiKey(process.env.BOARDWRIGHT_OPENCODE_API_KEY)}`,
+      );
+    } else {
+      console.log(
+        "No OpenCode Go key configured. Run `boardwright auth --provider opencode` to set one, or export BOARDWRIGHT_OPENCODE_API_KEY.",
+      );
+    }
+    return;
+  }
+
+  let key = opts.key;
+  if (!key) {
+    const rl = readline.createInterface({
+      input: process.stdin,
+      output: process.stdout,
+    });
+    key = await new Promise<string>((res) => {
+      rl.question(
+        "Paste your OpenCode Go API key: ",
+        (answer: string) => {
+          rl.close();
+          res(answer.trim());
+        },
+      );
+    });
+  }
+
+  if (!key) {
+    console.error("No key provided.");
+    process.exit(1);
+  }
+
+  writeCredentials({ opencode_api_key: key });
+  console.log(
+    "\u001b[32m\u2713\u001b[0m OpenCode Go API key stored at ~/.boardwright/credentials.json (mode 0600).",
+  );
+  console.log(
+    "  `boardwright serve --provider opencode` will route the chat drawer through OpenCode Go (default model: kimi-k2.6).",
   );
 }
 

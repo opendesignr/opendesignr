@@ -24,6 +24,7 @@ import {
   runSkillsInstall,
   runSkillsList,
   runSkillsCatalog,
+  runSkillsRefreshBuiltin,
 } from "./commands/skills.js";
 import {
   runDesignAdd,
@@ -32,6 +33,15 @@ import {
   runDesignNew,
   runDesignRemove,
 } from "./commands/design.js";
+import {
+  runVideoAdd,
+  runVideoAddScene,
+  runVideoExport,
+  runVideoList,
+  runVideoRemove,
+  runVideoRemoveScene,
+  runVideoRename,
+} from "./commands/video.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(
@@ -67,7 +77,7 @@ program
   .option("--host <host>", "Host to bind", "localhost")
   .option(
     "--provider <id>",
-    "Chat backend: claude (Anthropic), codex (ChatGPT subscription), or nvidia (NVIDIA NIM / MiniMax M2)",
+    "Chat backend: claude (Anthropic), codex (ChatGPT subscription), nvidia (NVIDIA NIM / MiniMax M2), or opencode (OpenCode Go)",
   )
   .description("Start the dev server with live reload")
   .action(
@@ -90,6 +100,7 @@ program
     "Port for the transient server (0 = OS picks a free port)",
     "0",
   )
+  .option("--motion-at <time>", "Motion seek point for PNG capture: start | end | milliseconds", "end")
   .description("Capture board(s) to PNG via Playwright")
   .action(
     async (opts: {
@@ -97,12 +108,14 @@ program
       out?: string;
       scale: string;
       port: string;
+      motionAt?: string;
     }) => {
       await runRender({
         board: opts.board,
         out: opts.out,
         scale: Number(opts.scale),
         port: Number(opts.port),
+        motionAt: opts.motionAt,
       });
     },
   );
@@ -211,7 +224,7 @@ program
   )
   .option(
     "-f, --format <fmt...>",
-    "One or more of: zip | agent | html | react | figma | vite | next | png | jpeg | pdf | all (comma-separated or repeated)",
+    "One or more of: zip | agent | html | react | figma | vite | next | png | jpeg | pdf | frames | gif | mp4 | all (comma-separated or repeated)",
     ["zip"],
   )
   .option("-o, --out <dir>", "Output root directory (default ./out/export)")
@@ -241,9 +254,12 @@ program
     "Responsive wrapper: off (default, pixel-perfect) | scale (transform:scale wrapper — shrinks proportionally) | breakpoints (emits @media queries from per-breakpoint IR captures; requires boardwright.config.js breakpoints — see `boardwright breakpoint add`). Currently applies to html (vite/next get breakpoints emit in a follow-up).",
     "off",
   )
+  .option("--motion-at <time>", "Motion seek point for static exports: start | end | milliseconds", "end")
+  .option("--motion-duration <ms>", "Animated export duration in milliseconds (default reads board motion or 1000)")
+  .option("--motion-fps <n>", "Animated export frame rate, 1-60", "30")
   .option("--open", "On macOS, open the output directory when done")
   .description(
-    "Export board(s) to ZIP, AI-agent bundle, HTML+CSS, clean React, Figma, Vite/Next starter, or raster PNG/JPEG/PDF",
+    "Export board(s) to ZIP, AI-agent bundle, HTML+CSS, clean React, Figma, Vite/Next starter, raster PNG/JPEG/PDF, or motion frames/GIF/MP4",
   )
   .action(
     async (
@@ -258,6 +274,9 @@ program
         reactStyle?: string;
         figmaMode?: string;
         responsive?: string;
+        motionAt?: string;
+        motionDuration?: string;
+        motionFps?: string;
         open?: boolean;
       },
     ) => {
@@ -272,6 +291,9 @@ program
         reactStyle: opts.reactStyle,
         figmaMode: opts.figmaMode,
         responsive: opts.responsive,
+        motionAt: opts.motionAt,
+        motionDuration: opts.motionDuration,
+        motionFps: opts.motionFps,
         open: opts.open,
       });
     },
@@ -368,14 +390,14 @@ breakpoint
 program
   .command("auth")
   .description(
-    "Authenticate the chat drawer (Anthropic key for Claude, `codex login` OAuth for Codex, or NVIDIA API key for NIM/MiniMax)",
+    "Authenticate the chat drawer (Anthropic key for Claude, `codex login` OAuth for Codex, NVIDIA API key for NIM/MiniMax, or OpenCode Go API key)",
   )
   .option(
     "--provider <id>",
-    "claude (default), codex (ChatGPT subscription via `codex login`), or nvidia (NVIDIA NIM API key)",
+    "claude (default), codex (ChatGPT subscription via `codex login`), nvidia (NVIDIA NIM API key), or opencode (OpenCode Go API key)",
     "claude",
   )
-  .option("--key <token>", "Set the provider key non-interactively (claude: sk-ant-… / nvidia: nvapi-…)")
+  .option("--key <token>", "Set the provider key non-interactively (claude: sk-ant-… / nvidia: nvapi-… / opencode: any)")
   .option("--show", "Show the currently-configured credentials (masked)")
   .option("--remove", "Remove stored credentials for the selected provider")
   .action(
@@ -413,6 +435,16 @@ skills
   .description("Show the curated skill catalog")
   .action(async () => {
     await runSkillsCatalog();
+  });
+
+skills
+  .command("refresh-builtin")
+  .alias("refresh")
+  .description(
+    "Re-copy boardwright-authored skills (boardwright-system, boardwright-tokens) and animations.jsx from the shipped template into this project. Run after upgrading the boardwright CLI to pick up new guidance (e.g. Videos).",
+  )
+  .action(async () => {
+    await runSkillsRefreshBuiltin();
   });
 
 const design = program
@@ -462,6 +494,119 @@ design
   .description("Delete ./design-systems/<name>/")
   .action(async (name: string) => {
     await runDesignRemove({ name });
+  });
+
+const video = program
+  .command("video")
+  .alias("v")
+  .description(
+    "Manage video compositions — Stage + scenes rendered via the existing motion export pipeline (frames/gif/mp4)",
+  );
+
+video
+  .command("add")
+  .argument("<name>", "Video name (kebab-case)")
+  .option("-w, --width <n>", "Width in pixels (default 1920)")
+  .option("-h, --height <n>", "Height in pixels (default 1080)")
+  .option("-d, --duration <n>", "Duration in seconds (default 8)")
+  .option("--fps <n>", "Target frame rate for export (default 30)")
+  .description("Scaffold a new video composition (Stage + empty scenes dir)")
+  .action(async (name: string, opts: { width?: string; height?: string; duration?: string; fps?: string }) => {
+    await runVideoAdd({
+      name,
+      width: opts.width !== undefined ? Number(opts.width) : undefined,
+      height: opts.height !== undefined ? Number(opts.height) : undefined,
+      duration: opts.duration !== undefined ? Number(opts.duration) : undefined,
+      fps: opts.fps !== undefined ? Number(opts.fps) : undefined,
+    });
+  });
+
+video
+  .command("remove")
+  .alias("rm")
+  .argument("<name>", "Video name")
+  .description("Delete a video (entry + scenes dir + config entry)")
+  .action(async (name: string) => {
+    await runVideoRemove({ name });
+  });
+
+video
+  .command("rename")
+  .argument("<old>", "Current video name")
+  .argument("<new>", "New video name")
+  .description("Rename a video (entry filename, function, scenes dir, config)")
+  .action(async (oldName: string, newName: string) => {
+    await runVideoRename({ oldName, newName });
+  });
+
+video
+  .command("add-scene")
+  .argument("<video>", "Video name")
+  .argument("<scene>", "Scene name (kebab-case)")
+  .option("--start <n>", "Scene start time in seconds (default 0)")
+  .option("--end <n>", "Scene end time in seconds (default start+3)")
+  .option("--from-board <board>", "Wrap an existing board as the scene content")
+  .description("Add a new scene to a video (writes file + patches <Stage> entry)")
+  .action(async (
+    videoName: string,
+    sceneName: string,
+    opts: { start?: string; end?: string; fromBoard?: string },
+  ) => {
+    await runVideoAddScene({
+      video: videoName,
+      scene: sceneName,
+      start: opts.start !== undefined ? Number(opts.start) : undefined,
+      end: opts.end !== undefined ? Number(opts.end) : undefined,
+      fromBoard: opts.fromBoard,
+    });
+  });
+
+video
+  .command("remove-scene")
+  .alias("rm-scene")
+  .argument("<video>", "Video name")
+  .argument("<scene>", "Scene name")
+  .description("Remove a scene from a video (deletes file + unpatches entry)")
+  .action(async (videoName: string, sceneName: string) => {
+    await runVideoRemoveScene({ video: videoName, scene: sceneName });
+  });
+
+video
+  .command("list")
+  .alias("ls")
+  .description("List video compositions and their scenes")
+  .action(async () => {
+    await runVideoList();
+  });
+
+video
+  .command("export")
+  .argument("<name>", "Video name")
+  .option(
+    "-f, --format <fmt>",
+    "Output format: frames | gif | mp4 (default mp4)",
+    "mp4",
+  )
+  .option("-o, --out <dir>", "Output root directory (default ./out/export)")
+  .option(
+    "--port <port>",
+    "Port for the transient dev server (0 = OS picks a free port)",
+    "0",
+  )
+  .option("--fps <n>", "Frame rate override (1-60, defaults to config fps or 30)")
+  .description("Export a video composition to frames/GIF/MP4 via the motion pipeline")
+  .action(async (name: string, opts: { format: string; out?: string; port: string; fps?: string }) => {
+    const fmt = opts.format as "frames" | "gif" | "mp4";
+    if (fmt !== "frames" && fmt !== "gif" && fmt !== "mp4") {
+      throw new Error(`invalid --format "${opts.format}" (expected: frames, gif, or mp4)`);
+    }
+    await runVideoExport({
+      name,
+      format: fmt,
+      out: opts.out,
+      port: Number(opts.port),
+      fps: opts.fps !== undefined ? Number(opts.fps) : undefined,
+    });
   });
 
 program

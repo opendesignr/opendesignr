@@ -3,6 +3,7 @@ import type { Provider } from "../providers/index.js";
 export interface ChatContext {
   cwd: string;
   provider: Provider;
+  getServerUrl: () => string;
 }
 
 export interface SelectedElement {

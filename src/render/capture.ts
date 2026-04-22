@@ -2,12 +2,14 @@ import { chromium, type Browser, type Page } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { BoardConfig } from "../config.js";
+import { prepareRenderedPage, type MotionAt } from "./motion.js";
 
 export interface CaptureOptions {
   serverUrl: string;
   board: BoardConfig;
   outDir: string;
   scale: number;
+  motionAt?: MotionAt;
 }
 
 export interface CatalogEntry {
@@ -47,25 +49,7 @@ export async function createCapturer(): Promise<Capturer> {
     const page: Page = await context.newPage();
     const url = `${opts.serverUrl}/?board=${encodeURIComponent(opts.board.name)}&_render=1`;
     await page.goto(url, { waitUntil: "load", timeout: 30_000 });
-    // Babel-standalone is async; wait for React to mount into #root.
-    await page.waitForFunction(
-      () => {
-        const root = document.getElementById("root");
-        return !!root && root.childElementCount > 0;
-      },
-      null,
-      { timeout: 30_000 },
-    );
-    // Reset auto-fit scale so screenshot captures native pixel dimensions.
-    await page.evaluate(() => {
-      const root = document.getElementById("root");
-      if (root) root.style.transform = "none";
-      document.body.style.padding = "0";
-      document.body.style.background = "#ffffff";
-      const hud = document.getElementById("boardwright-hud");
-      if (hud) hud.style.display = "none";
-    });
-    await page.waitForTimeout(150);
+    await prepareRenderedPage(page, { motionAt: opts.motionAt });
 
     await mkdir(opts.outDir, { recursive: true });
     const suffix = scale > 1 ? `@${scale}x` : "";

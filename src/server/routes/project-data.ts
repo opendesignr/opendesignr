@@ -17,7 +17,18 @@ export function installProjectDataRoutes(app: RouteMount, cwd: string): void {
   app.use("/__boardwright/boards.json", async (_req, res) => {
     const cfg = await loadConfig(cwd);
     res.setHeader("Cache-Control", "no-store");
-    sendJson(res, 200, { boards: cfg.boards });
+    // `videos` is additive — older clients that only destructure `boards`
+    // still work. New overview uses both to reconcile the canvas in place
+    // after a CLI edit (boardwright video add / add-scene / …).
+    const videos = (cfg.videos ?? []).map((v) => ({
+      name: v.name,
+      width: v.width,
+      height: v.height,
+      duration: v.duration,
+      fps: v.fps ?? 30,
+      sceneCount: (v.scenes ?? []).length,
+    }));
+    sendJson(res, 200, { boards: cfg.boards, videos });
   });
 
   app.use("/__boardwright/tokens-source.json", (req, res) =>

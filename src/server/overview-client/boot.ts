@@ -1,4 +1,7 @@
-export function buildOverviewBootScript(initialBoardsJson: string): string {
+export function buildOverviewBootScript(
+  initialBoardsJson: string,
+  initialVideosJson: string = "[]",
+): string {
   return String.raw`
   (function () {
     var viewport = document.getElementById('viewport');
@@ -6,23 +9,41 @@ export function buildOverviewBootScript(initialBoardsJson: string): string {
     var hud = document.getElementById('hud');
 
     var GAP = 240;
+    var ROW_GAP = 480;
     var LABEL_HEIGHT = 120;
 
     var currentBoards = __BOARDWRIGHT_INITIAL_BOARDS__;
+    var currentVideos = __BOARDWRIGHT_INITIAL_VIDEOS__;
     var total = { w: 0, h: 0 };
-    var frameMap = {};  // name → { frame, label, iframe }
+    var frameMap = {};  // "board:name" | "video:name" → { frame, label, iframe, kind }
     var tx = 0, ty = 0, scale = 1;
     var fitPending = true;   // true until the first successful fit()
 
-    function layoutTotals(boards) {
-      if (boards.length === 0) return { w: 0, h: 0 };
-      var x = 0;
-      var maxH = 0;
-      for (var i = 0; i < boards.length; i++) {
-        x += boards[i].width + GAP;
-        if (boards[i].height > maxH) maxH = boards[i].height;
+    function layoutTotals(boards, videos) {
+      videos = videos || [];
+      var w = 0;
+      var boardRowH = 0, videoRowH = 0;
+      if (boards.length > 0) {
+        var bx = 0;
+        for (var i = 0; i < boards.length; i++) {
+          bx += boards[i].width + GAP;
+          if (boards[i].height > boardRowH) boardRowH = boards[i].height;
+        }
+        if (bx - GAP > w) w = bx - GAP;
       }
-      return { w: x - GAP, h: maxH };
+      if (videos.length > 0) {
+        var vx = 0;
+        for (var j = 0; j < videos.length; j++) {
+          vx += videos[j].width + GAP;
+          if (videos[j].height > videoRowH) videoRowH = videos[j].height;
+        }
+        if (vx - GAP > w) w = vx - GAP;
+      }
+      var h = boardRowH;
+      if (videos.length > 0) {
+        h = (boards.length > 0 ? boardRowH + ROW_GAP : 0) + videoRowH;
+      }
+      return { w: w, h: h, boardRowH: boardRowH };
     }
 
     function escapeText(s) {
@@ -31,97 +52,125 @@ export function buildOverviewBootScript(initialBoardsJson: string): string {
       return d.innerHTML;
     }
 
-    function buildFrame(b) {
+    function buildFrame(item) {
+      var kind = item.kind || 'board';
+      var attr = kind === 'video' ? 'data-video-name' : 'data-board-name';
+      var urlParam = kind === 'video' ? 'video' : 'board';
+
       var label = document.createElement('div');
       label.className = 'board-label';
-      label.setAttribute('data-board-name', b.name);
+      label.setAttribute(attr, item.name);
       var nameSpan = document.createElement('span');
-      nameSpan.textContent = b.name;
+      nameSpan.textContent = (kind === 'video' ? '▶ ' : '') + item.name;
       var dim = document.createElement('span');
       dim.className = 'dim';
-      dim.textContent = b.width + '×' + b.height;
+      dim.textContent = kind === 'video'
+        ? (item.width + '×' + item.height + ' · ' + item.duration + 's')
+        : (item.width + '×' + item.height);
       label.appendChild(nameSpan);
       label.appendChild(dim);
 
       var frame = document.createElement('div');
       frame.className = 'board-frame';
-      frame.setAttribute('data-board-name', b.name);
+      frame.setAttribute(attr, item.name);
 
       var iframe = document.createElement('iframe');
-      iframe.src = '/?board=' + encodeURIComponent(b.name) + '&_embed=1';
-      iframe.width = String(b.width);
-      iframe.height = String(b.height);
+      iframe.src = '/?' + urlParam + '=' + encodeURIComponent(item.name) + '&_embed=1';
+      iframe.width = String(item.width);
+      iframe.height = String(item.height);
       iframe.loading = 'eager';
       frame.appendChild(iframe);
-      // Once the embedded board is ready, refresh the leftrail Layers pane
-      // so its tree reflects the live DOM. Needed because contentDocument
-      // is not walkable until after the iframe's load fires.
       iframe.addEventListener('load', function () {
         try { if (window.__bwRenderLayers) window.__bwRenderLayers(); } catch (_) {}
       });
 
       frame.addEventListener('dblclick', function () {
-        window.location.href = '/?board=' + encodeURIComponent(b.name);
+        window.location.href = '/?' + urlParam + '=' + encodeURIComponent(item.name);
       });
 
-      return { frame: frame, label: label, iframe: iframe };
+      return { frame: frame, label: label, iframe: iframe, kind: kind };
     }
 
-    function positionEntry(entry, b, x) {
+    function positionEntry(entry, item, x, y) {
       entry.frame.style.left = x + 'px';
-      entry.frame.style.top = '0px';
-      entry.frame.style.width = b.width + 'px';
-      entry.frame.style.height = b.height + 'px';
-      entry.iframe.width = String(b.width);
-      entry.iframe.height = String(b.height);
+      entry.frame.style.top = y + 'px';
+      entry.frame.style.width = item.width + 'px';
+      entry.frame.style.height = item.height + 'px';
+      entry.iframe.width = String(item.width);
+      entry.iframe.height = String(item.height);
       entry.label.style.left = x + 'px';
-      entry.label.style.top = (0 - LABEL_HEIGHT) + 'px';
-      entry.label.style.width = b.width + 'px';
+      entry.label.style.top = (y - LABEL_HEIGHT) + 'px';
+      entry.label.style.width = item.width + 'px';
     }
 
-    function render(boards) {
-      var nextNames = {};
+    function render(boards, videos) {
+      videos = videos || [];
+      var nextKeys = {};
       var x = 0;
       for (var i = 0; i < boards.length; i++) {
         var b = boards[i];
-        nextNames[b.name] = true;
-        var entry = frameMap[b.name];
+        var bKey = 'board:' + b.name;
+        nextKeys[bKey] = true;
+        var entry = frameMap[bKey];
         if (!entry) {
-          entry = buildFrame(b);
+          entry = buildFrame({ name: b.name, width: b.width, height: b.height, kind: 'board' });
           world.appendChild(entry.label);
           world.appendChild(entry.frame);
-          frameMap[b.name] = entry;
+          frameMap[bKey] = entry;
         } else if (entry.iframe.width !== String(b.width) || entry.iframe.height !== String(b.height)) {
-          // Dimensions changed for an existing board — reload iframe to apply.
           try { entry.iframe.src = entry.iframe.src; } catch (_) {}
         }
-        positionEntry(entry, b, x);
+        positionEntry(entry, b, x, 0);
         x += b.width + GAP;
       }
-      // Remove frames for boards that no longer exist.
-      for (var name in frameMap) {
-        if (!nextNames[name]) {
-          try { frameMap[name].frame.remove(); } catch (_) {}
-          try { frameMap[name].label.remove(); } catch (_) {}
-          delete frameMap[name];
+      // Videos on a second row, offset by the tallest board plus ROW_GAP.
+      var totals = layoutTotals(boards, videos);
+      var videoY = boards.length > 0 ? totals.boardRowH + ROW_GAP : 0;
+      var vx = 0;
+      for (var k = 0; k < videos.length; k++) {
+        var v = videos[k];
+        var vKey = 'video:' + v.name;
+        nextKeys[vKey] = true;
+        var ventry = frameMap[vKey];
+        if (!ventry) {
+          ventry = buildFrame({ name: v.name, width: v.width, height: v.height, kind: 'video' });
+          world.appendChild(ventry.label);
+          world.appendChild(ventry.frame);
+          frameMap[vKey] = ventry;
+        } else if (ventry.iframe.width !== String(v.width) || ventry.iframe.height !== String(v.height)) {
+          try { ventry.iframe.src = ventry.iframe.src; } catch (_) {}
+        }
+        positionEntry(ventry, v, vx, videoY);
+        vx += v.width + GAP;
+      }
+      // Remove frames for items that no longer exist.
+      for (var key in frameMap) {
+        if (!nextKeys[key]) {
+          try { frameMap[key].frame.remove(); } catch (_) {}
+          try { frameMap[key].label.remove(); } catch (_) {}
+          delete frameMap[key];
         }
       }
-      total = layoutTotals(boards);
+      total = totals;
       world.style.width = total.w + 'px';
       world.style.height = total.h + 'px';
       currentBoards = boards;
-      document.body.classList.toggle('bw-empty', boards.length === 0);
-      // Notify external listeners (leftrail, topbar count) so they can sync
-      // without having to poll. Set by the inline script near the bottom of
-      // the HTML, so the existence-check keeps this IIFE independent.
-      try { if (window.__bwOnBoardsChange) window.__bwOnBoardsChange(boards); } catch (_) {}
+      currentVideos = videos;
+      document.body.classList.toggle('bw-empty', boards.length === 0 && videos.length === 0);
+      try { if (window.__bwOnBoardsChange) window.__bwOnBoardsChange(boards, videos); } catch (_) {}
       apply();
     }
 
     function apply() {
       world.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + scale + ')';
-      if (hud) hud.textContent = Math.round(scale * 100) + '% · ' + currentBoards.length + ' board' +
-        (currentBoards.length === 1 ? '' : 's') + ' · ' + total.w + '×' + total.h;
+      if (hud) {
+        var parts = [Math.round(scale * 100) + '%', currentBoards.length + ' board' + (currentBoards.length === 1 ? '' : 's')];
+        if (currentVideos && currentVideos.length > 0) {
+          parts.push(currentVideos.length + ' video' + (currentVideos.length === 1 ? '' : 's'));
+        }
+        parts.push(total.w + '×' + total.h);
+        hud.textContent = parts.join(' · ');
+      }
       // Floating zoom pill value (bottom-right). Optional element — guard.
       var zv = document.getElementById('bw-zoom-val');
       if (zv) zv.textContent = Math.round(scale * 100) + '%';
@@ -150,9 +199,13 @@ export function buildOverviewBootScript(initialBoardsJson: string): string {
     }
     function reset() { fitPending = true; fit(); }
 
-    render(currentBoards);
+    render(currentBoards, currentVideos);
     fit();
     window.addEventListener('resize', fit);
+
+    // Expose render so external reload-script (SSE 'boards-updated') can
+    // re-fetch the config + refresh both boards and videos in place.
+    window.__bwRenderAll = render;
 
     // Wheel zoom (trackpad pinch = ctrl/meta key). Scroll otherwise = pan.
     viewport.addEventListener('wheel', function (e) {
@@ -224,5 +277,7 @@ export function buildOverviewBootScript(initialBoardsJson: string): string {
     document.getElementById('btn-in').addEventListener('click', function () { scale = Math.min(4, scale * 1.2); apply(); });
     document.getElementById('btn-out').addEventListener('click', function () { scale = Math.max(0.05, scale / 1.2); apply(); });
 
-  `.replace('__BOARDWRIGHT_INITIAL_BOARDS__', initialBoardsJson);
+  `
+    .replace('__BOARDWRIGHT_INITIAL_BOARDS__', initialBoardsJson)
+    .replace('__BOARDWRIGHT_INITIAL_VIDEOS__', initialVideosJson);
 }

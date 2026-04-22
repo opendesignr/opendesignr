@@ -14,7 +14,9 @@ import { emitFigma } from "./emit-figma.js";
 import { emitVite } from "./emit-vite.js";
 import { emitNext } from "./emit-next.js";
 import { emitRaster } from "./emit-raster.js";
+import { emitMotion } from "./emit-motion.js";
 import type { ResponsiveMode } from "./responsive.js";
+import type { MotionAt } from "../render/motion.js";
 
 export type ExportFormat =
   | "zip"
@@ -26,7 +28,10 @@ export type ExportFormat =
   | "next"
   | "png"
   | "jpeg"
-  | "pdf";
+  | "pdf"
+  | "frames"
+  | "gif"
+  | "mp4";
 
 export interface ExportOptions {
   /** Specific board to export. If omitted and the project has exactly one
@@ -51,6 +56,9 @@ export interface ExportOptions {
    * .bw-stage pair that applies `transform: scale(min(1, vw/boardWidth))`
    * so the whole design shrinks proportionally on narrower viewports. */
   responsive?: ResponsiveMode;
+  motionAt?: MotionAt;
+  motionDuration?: number;
+  motionFps?: number;
   /** Working directory override. Default: process.cwd(). */
   cwd?: string;
   /** If supplied, reuse this dev server URL instead of starting a new one.
@@ -163,6 +171,9 @@ export async function runExport(opts: ExportOptions): Promise<ExportResult[]> {
           figmaMode: opts.figmaMode ?? "plugin-json",
           responsive: opts.responsive ?? "off",
           target: opts.target,
+          motionAt: opts.motionAt,
+          motionDuration: opts.motionDuration,
+          motionFps: opts.motionFps,
         });
         artifacts.push(...arts);
         emit({ kind: "emit:done", board: board.name, format: fmt, artifacts: arts });
@@ -218,6 +229,9 @@ export interface EmitterContext {
   figmaMode: "plugin-json" | "svg-fallback";
   responsive: ResponsiveMode;
   target?: string;
+  motionAt?: MotionAt;
+  motionDuration?: number;
+  motionFps?: number;
 }
 
 async function runEmitter(
@@ -243,6 +257,10 @@ async function runEmitter(
     case "jpeg":
     case "pdf":
       return emitRaster(ctx, fmt);
+    case "frames":
+    case "gif":
+    case "mp4":
+      return emitMotion(ctx, fmt);
     default: {
       const exhaustive: never = fmt;
       throw new Error(`unknown format: ${String(exhaustive)}`);

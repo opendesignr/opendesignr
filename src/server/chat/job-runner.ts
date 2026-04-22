@@ -20,6 +20,7 @@ export interface RunJobInput {
   files: AttachedFile[];
   cwd: string;
   provider: Provider;
+  serverUrl: string;
 }
 
 export async function runJob(job: Job, input: RunJobInput): Promise<void> {
@@ -56,8 +57,10 @@ export async function runJob(job: Job, input: RunJobInput): Promise<void> {
       resumeId: input.resumeId,
       systemAppend: MAIN_SYSTEM_APPEND,
       cwd: input.cwd,
+      serverUrl: input.serverUrl,
       reqId,
       label: "main",
+      files: input.files,
       events: {
         session: "session",
         text: "text",
@@ -107,6 +110,7 @@ export async function runJob(job: Job, input: RunJobInput): Promise<void> {
       prompt: reviewPrompt,
       systemAppend: REVIEW_SYSTEM_APPEND,
       cwd: input.cwd,
+      serverUrl: input.serverUrl,
       reqId,
       label: "review",
       events: {
@@ -171,6 +175,7 @@ export async function runJob(job: Job, input: RunJobInput): Promise<void> {
       resumeId: main.sessionId ?? input.resumeId,
       systemAppend: FIX_SYSTEM_APPEND,
       cwd: input.cwd,
+      serverUrl: input.serverUrl,
       reqId,
       label: "fix",
       events: {

@@ -43,12 +43,16 @@ export const OVERVIEW_SELECTION_CORE_SCRIPT = String.raw`
     function currentSelectionPayload() {
       var items = [];
       if (tweakTarget) {
+        var _saveHint = buildSaveHint(tweakTarget);
         items.push({
           loc: tweakTarget.info && tweakTarget.info.loc || null,
           callerLoc: tweakTarget.info && tweakTarget.info.callerLoc || null,
           sharedComponent: !!(tweakTarget.info && tweakTarget.info.sharedComponent),
           sharedComponentFile: tweakTarget.info && tweakTarget.info.sharedComponentFile || null,
           overrideInstance: !!tweakTarget.overrideInstance,
+          instanceKey: buildInstanceKey(tweakTarget),
+          instanceLoc: tweakTarget.info && tweakTarget.info.instanceLoc || null,
+          saveHint: _saveHint,
           text: tweakTarget.info && tweakTarget.info.text || null,
           tag: tweakTarget.info && tweakTarget.info.tag || null,
           rect: tweakTarget.info && tweakTarget.info.rect || null,
@@ -57,12 +61,16 @@ export const OVERVIEW_SELECTION_CORE_SCRIPT = String.raw`
       }
       for (var i = 0; i < additionalPicks.length; i++) {
         var p = additionalPicks[i];
+        var _saveHintP = buildSaveHint({ info: p.info, overrideInstance: p.overrideInstance, element: p.element });
         items.push({
           loc: p.info && p.info.loc || null,
           callerLoc: p.info && p.info.callerLoc || null,
           sharedComponent: !!(p.info && p.info.sharedComponent),
           sharedComponentFile: p.info && p.info.sharedComponentFile || null,
           overrideInstance: !!p.overrideInstance,
+          instanceKey: buildInstanceKey({ info: p.info, overrideInstance: p.overrideInstance, element: p.element }),
+          instanceLoc: p.info && p.info.instanceLoc || null,
+          saveHint: _saveHintP,
           text: p.info && p.info.text || null,
           tag: p.info && p.info.tag || null,
           rect: p.info && p.info.rect || null,

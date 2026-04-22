@@ -1,7 +1,24 @@
 import type { ExportFormat } from "./pipeline.js";
+import { parseMotionAt, type MotionAt } from "../render/motion.js";
 import { isResponsiveMode, type ResponsiveMode } from "./responsive.js";
 
 export const ALL_EXPORT_FORMATS: ExportFormat[] = [
+  "zip",
+  "agent",
+  "html",
+  "react",
+  "figma",
+  "vite",
+  "next",
+  "png",
+  "jpeg",
+  "pdf",
+  "frames",
+  "gif",
+  "mp4",
+];
+
+const ALL_DEFAULT_EXPORT_FORMATS: ExportFormat[] = [
   "zip",
   "agent",
   "html",
@@ -32,7 +49,7 @@ export function parseExportFormats(raw: string[] | undefined): ExportFormat[] {
     .flatMap((s) => s.split(","))
     .map((s) => s.trim())
     .filter(Boolean);
-  if (flat.includes("all")) return [...ALL_EXPORT_FORMATS];
+  if (flat.includes("all")) return [...ALL_DEFAULT_EXPORT_FORMATS];
 
   const out: ExportFormat[] = [];
   for (const f of flat) {
@@ -80,6 +97,25 @@ export function parseResponsiveMode(value: unknown): ResponsiveMode | undefined 
   throw new Error(
     `invalid --responsive "${String(value)}". Valid: off, scale, breakpoints.`,
   );
+}
+
+export function parseExportMotionAt(value: unknown): MotionAt | undefined {
+  return parseMotionAt(value);
+}
+
+export function parsePositiveIntOption(
+  name: string,
+  value: unknown,
+  opts: { min?: number; max?: number } = {},
+): number | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  const n = typeof value === "number" ? value : Number(value);
+  const min = opts.min ?? 1;
+  const max = opts.max ?? Number.MAX_SAFE_INTEGER;
+  if (!Number.isFinite(n) || n < min || n > max) {
+    throw new Error(`invalid --${name} "${String(value)}". Expected an integer from ${min} to ${max}.`);
+  }
+  return Math.floor(n);
 }
 
 export function assertExportFormats(formats: readonly string[]): asserts formats is ExportFormat[] {

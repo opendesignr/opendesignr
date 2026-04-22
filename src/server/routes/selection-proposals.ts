@@ -9,6 +9,7 @@ import {
   removeElement,
   replaceElementText,
 } from "../source-ops.js";
+import type { SelectionItem } from "../../mcp/tools/selection/shared.js";
 
 interface RouteMount {
   use(
@@ -20,14 +21,18 @@ interface RouteMount {
 interface CurrentSelection {
   ts: number;
   board: string | null;
-  items: Array<{
-    loc?: string | null;
-    text?: string | null;
-    tag?: string | null;
-    rect?: { x: number; y: number; w: number; h: number } | null;
-    styles?: Record<string, string> | null;
-  }>;
+  items: SelectionItem[];
   pickId?: string;
+}
+
+let currentSelection: CurrentSelection = {
+  ts: 0,
+  board: null,
+  items: [],
+};
+
+export function getCurrentSelection(): CurrentSelection {
+  return currentSelection;
 }
 
 interface Proposal {
@@ -53,11 +58,6 @@ interface Proposal {
 }
 
 export function installSelectionProposalRoutes(app: RouteMount, cwd: string): void {
-  let currentSelection: CurrentSelection = {
-    ts: 0,
-    board: null,
-    items: [],
-  };
   const proposals: Proposal[] = [];
   let proposalSeq = 0;
 

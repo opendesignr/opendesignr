@@ -118,6 +118,7 @@ export async function handleChatRequest(
     files,
     cwd: ctx.cwd,
     provider: ctx.provider,
+    serverUrl: ctx.getServerUrl(),
   }).catch((err) => {
     console.warn(`[chat ${job.id.slice(0, 6)}] runJob threw:`, err);
     const message = err instanceof Error ? err.message : String(err);

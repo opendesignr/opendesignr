@@ -26,8 +26,40 @@ export interface BoardConfig {
 
 const BP_LABEL_RE = /^[a-z][a-z0-9-]*$/;
 
+/** A scene file inside a video composition. Loaded as a `text/bw-jsx` script
+ * before the video entry, so its component (e.g. window.SceneIntro) is
+ * available when the entry renders the composition root. */
+export interface SceneConfig {
+  /** kebab-case scene id, unique within the video. */
+  name: string;
+  /** Path to the .jsx file, relative to the project root. */
+  entry: string;
+  /** Playhead window (seconds) — informational; the entry composition is
+   * what actually decides when to render. CLI `add-scene` writes a
+   * <Sprite start={x} end={y}> wrapper using these values. */
+  start?: number;
+  end?: number;
+}
+
+/** A video composition: a Stage + a chain of scene scripts. Renders at
+ * `?video=<name>` in the dev server, exports via the existing emit-motion
+ * pipeline (frames/gif/mp4) since Stage registers with window.__bwMotion. */
+export interface VideoConfig {
+  name: string;
+  /** Path to the entry .jsx that mounts <Stage> + composition root. */
+  entry: string;
+  width: number;
+  height: number;
+  /** Composition duration in seconds — must match the <Stage duration={...}>
+   * value so the motion-export frame count is correct. */
+  duration: number;
+  fps?: number;
+  scenes?: SceneConfig[];
+}
+
 export interface BoardwrightConfig {
   boards: BoardConfig[];
+  videos?: VideoConfig[];
   server?: {
     port?: number;
     host?: string;
@@ -111,8 +143,45 @@ export async function loadConfig(cwd: string): Promise<BoardwrightConfig> {
       }
     }
   }
+  if (cfg.videos !== undefined) {
+    if (!Array.isArray(cfg.videos)) {
+      throw new Error("boardwright.config.js: videos must be an array");
+    }
+    const seenVideo = new Set<string>();
+    for (const v of cfg.videos) {
+      if (!v || typeof v.name !== "string" || typeof v.entry !== "string"
+        || typeof v.width !== "number" || typeof v.height !== "number"
+        || typeof v.duration !== "number") {
+        throw new Error(
+          `Invalid video entry: ${JSON.stringify(v)} (need name, entry, width, height, duration)`,
+        );
+      }
+      if (seenVideo.has(v.name)) {
+        throw new Error(`duplicate video name "${v.name}"`);
+      }
+      seenVideo.add(v.name);
+      if (v.scenes) {
+        if (!Array.isArray(v.scenes)) {
+          throw new Error(`video "${v.name}": scenes must be an array`);
+        }
+        const seenScene = new Set<string>();
+        for (const s of v.scenes) {
+          if (!s || typeof s.name !== "string" || typeof s.entry !== "string") {
+            throw new Error(
+              `video "${v.name}": invalid scene ${JSON.stringify(s)} (need name, entry)`,
+            );
+          }
+          if (seenScene.has(s.name)) {
+            throw new Error(`video "${v.name}": duplicate scene "${s.name}"`);
+          }
+          seenScene.add(s.name);
+        }
+      }
+    }
+  }
   return {
     boards: cfg.boards,
+    videos: cfg.videos ?? [],
     server: { ...DEFAULT_CONFIG.server, ...cfg.server },
     render: { ...DEFAULT_CONFIG.render, ...cfg.render },
   };
@@ -123,4 +192,11 @@ export function findBoard(
   name: string,
 ): BoardConfig | undefined {
   return cfg.boards.find((b) => b.name === name);
+}
+
+export function findVideo(
+  cfg: BoardwrightConfig,
+  name: string,
+): VideoConfig | undefined {
+  return (cfg.videos ?? []).find((v) => v.name === name);
 }

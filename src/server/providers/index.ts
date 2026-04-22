@@ -1,12 +1,14 @@
 import { claudeProvider } from "./claude.js";
 import { codexProvider } from "./codex.js";
 import { nvidiaProvider } from "./nvidia.js";
+import { opencodeProvider } from "./opencode.js";
 import type { Provider, ProviderId } from "./types.js";
 
 const REGISTRY: Record<ProviderId, Provider> = {
   claude: claudeProvider,
   codex: codexProvider,
   nvidia: nvidiaProvider,
+  opencode: opencodeProvider,
 };
 
 export function selectProvider(id: ProviderId): Provider {
@@ -14,11 +16,17 @@ export function selectProvider(id: ProviderId): Provider {
 }
 
 export function isProviderId(value: unknown): value is ProviderId {
-  return value === "claude" || value === "codex" || value === "nvidia";
+  return (
+    value === "claude" ||
+    value === "codex" ||
+    value === "nvidia" ||
+    value === "opencode"
+  );
 }
 
 export type { Provider, ProviderId } from "./types.js";
 export type {
+  AttachedFile,
   NormalizedEvent,
   PreflightResult,
   ProviderRun,

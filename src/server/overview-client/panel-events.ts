@@ -321,8 +321,12 @@ export const OVERVIEW_PANEL_EVENTS_SCRIPT = String.raw`
     //   reload        — JSX/token file changed; forward to iframes for soft reload.
     //   boards-updated — config changed; reconcile frames in place.
     //   full-reload   — canvas.html changed; whole overview reloads.
-    function postToIframes(kind) {
+    function postToIframes(kind, keysFilter) {
+      // keysFilter: optional array of frame keys ("board:foo" / "video:bar").
+      // When present, only matching iframes get the message so unrelated
+      // boards/videos don't re-render on every edit.
       for (var name in frameMap) {
+        if (keysFilter && keysFilter.indexOf(name) === -1) continue;
         try {
           var w = frameMap[name].iframe.contentWindow;
           if (w) w.postMessage({ __bw: 1, kind: kind }, '*');
@@ -345,7 +349,17 @@ export const OVERVIEW_PANEL_EVENTS_SCRIPT = String.raw`
     }
     try {
       var es = new EventSource('/__boardwright/events');
-      es.addEventListener('reload', function () {
+      es.addEventListener('reload', function (ev) {
+        // The server may include a scope — {scope:"keys", keys:[...]} — so
+        // we only forward to iframes that actually changed. Fall through to
+        // unscoped reload on parse failure or scope:"all".
+        var keys = null;
+        try {
+          var data = ev && ev.data ? JSON.parse(ev.data) : null;
+          if (data && data.scope === 'keys' && Array.isArray(data.keys)) {
+            keys = data.keys;
+          }
+        } catch (_) {}
         // Soft reload destroys the picked element — drop our reference.
         if (tweakTarget) {
           try {
@@ -359,16 +373,20 @@ export const OVERVIEW_PANEL_EVENTS_SCRIPT = String.raw`
           renderPanel();
           broadcastSelection();
         }
-        postToIframes('reload');
+        postToIframes('reload', keys);
       });
       es.addEventListener('boards-updated', async function () {
         try {
           var resp = await fetch('/__boardwright/boards.json', { cache: 'no-store' });
           var payload = await resp.json();
           if (payload && Array.isArray(payload.boards)) {
-            render(payload.boards);
-            // First boards arriving after an empty start — run the initial fit.
-            if (fitPending && payload.boards.length > 0) fit();
+            // Pass videos too — otherwise render() drops any existing video
+            // frames from the DOM (second arg defaults to []). videos was
+            // added to boards.json in a later CLI; tolerate its absence.
+            var videos = Array.isArray(payload.videos) ? payload.videos : [];
+            render(payload.boards, videos);
+            // First items arriving after an empty start — run the initial fit.
+            if (fitPending && (payload.boards.length > 0 || videos.length > 0)) fit();
           }
           // After reconcile, iframes for already-mounted boards keep their
           // content — kick them so renamed/edited boards refresh.

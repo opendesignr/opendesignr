@@ -62,6 +62,11 @@ interface FigmaPayload {
     height: number;
   };
   root: FigmaNode;
+  motion?: {
+    durationMs: number;
+    items: { id: string; type: string; durationMs: number }[];
+    note: string;
+  };
 }
 
 export async function emitFigma(ctx: EmitterContext): Promise<ExportArtifact[]> {
@@ -124,6 +129,14 @@ For higher fidelity (auto-layout, editable frames), re-export with
     generator: "boardwright-export",
     board: { name: board.name, width: board.width, height: board.height },
     root,
+    ...(ir.motion
+      ? {
+          motion: {
+            ...ir.motion,
+            note: "Motion metadata is preserved for reference; the companion plugin imports a static editable frame.",
+          },
+        }
+      : {}),
   };
 
   const jsonPath = resolve(figmaDir, "boardwright.figma.json");
@@ -156,6 +169,11 @@ to auto-layout manually after import.
 
 Gradients, complex shadows, and background-image stacks degrade to solid
 fills when not representable in Figma's plugin node model.
+
+Motion metadata is included when the board uses \`Motion\` or \`Lottie\`,
+but this MVP imports a static final-state frame. To recreate Figma-style
+motion, duplicate the imported frame into start/end states and use Prototype
+Smart Animate between matching layer names.
 `;
   await writeFile(resolve(figmaDir, "README.md"), readme, "utf-8");
 
