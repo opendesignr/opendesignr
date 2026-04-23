@@ -11,7 +11,7 @@ import {
   formatFilesPrompt,
   readActiveDesignName,
 } from "./prompts.js";
-import { runTurn, sumCost } from "./turn-runner.js";
+import { runTurn, sumCost, sumUsage } from "./turn-runner.js";
 
 export interface RunJobInput {
   userMessage: string;
@@ -91,6 +91,7 @@ export async function runJob(job: Job, input: RunJobInput): Promise<void> {
         cost_usd: main.costUsd,
         duration_ms: main.durationMs,
         result: main.finalText,
+        usage: main.usage,
       });
       return;
     }
@@ -135,6 +136,7 @@ export async function runJob(job: Job, input: RunJobInput): Promise<void> {
         cost_usd: main.costUsd,
         duration_ms: main.durationMs,
         result: main.finalText,
+        usage: main.usage,
       });
       return;
     }
@@ -156,6 +158,7 @@ export async function runJob(job: Job, input: RunJobInput): Promise<void> {
         cost_usd: sumCost(main.costUsd, review.costUsd),
         duration_ms: Date.now() - startedAt,
         result: main.finalText,
+        usage: sumUsage(main.usage, review.usage),
       });
       return;
     }
@@ -204,6 +207,7 @@ export async function runJob(job: Job, input: RunJobInput): Promise<void> {
       cost_usd: sumCost(main.costUsd, review.costUsd, fix.costUsd),
       duration_ms: Date.now() - startedAt,
       result: fix.finalText || main.finalText,
+      usage: sumUsage(main.usage, review.usage, fix.usage),
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

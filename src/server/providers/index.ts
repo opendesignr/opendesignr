@@ -31,4 +31,5 @@ export type {
   PreflightResult,
   ProviderRun,
   ProviderTurnInput,
+  TurnUsage,
 } from "./types.js";

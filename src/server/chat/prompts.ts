@@ -155,7 +155,6 @@ export const MAIN_SYSTEM_APPEND =
   "  • `boardwright-tokens` — token discipline (T.color.*, T.space[*], T.radius.*, T.shadow.*, T.font.*). Never hardcode colors, spacing, radius, shadows, or fonts.\n" +
   "  • `frontend-design` — aesthetic direction (install via `boardwright skills install` if missing).\n" +
   "  • `web-design-guidelines` — UI/UX/a11y audit rules.\n" +
-  "  • `ui-ux-pro-max` — palettes, font pairings, UI styles, UX heuristics.\n" +
   "  • `dotlottie-web` — official LottieFiles dotLottie runtime guidance for `window.Lottie`, .lottie assets, state machines, themes, slots, and motion export.\n\n" +
   "If `design-systems/<name>/DESIGN.md` files exist, they are authoritative style guides for their named brand/system. " +
   "Before styling, check which DESIGN.md the user wants applied (or ask), read it, and honor its palette/typography/components. " +

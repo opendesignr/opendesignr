@@ -1,8 +1,8 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { findBoard, loadConfig } from "../../config.js";
 import type { Capturer } from "../../render/capture.js";
+import { optimizeForVision } from "../../render/optimize.js";
 import type { DevServer } from "../../server/dev-server.js";
 
 export interface RenderArgs {
@@ -37,19 +37,21 @@ export async function toolRenderBoard(
     outDir,
     scale,
   });
-  const buf = await readFile(file);
-  const b64 = buf.toString("base64");
+  const optimized = await optimizeForVision(file);
+  const b64 = optimized.data.toString("base64");
   const boardUrl = `${server.url}/?board=${encodeURIComponent(board.name)}`;
   return {
     content: [
       {
         type: "image",
         data: b64,
-        mimeType: "image/png",
+        mimeType: optimized.mimeType,
       },
       {
         type: "text",
-        text: `Rendered '${board.name}' at ${board.width}×${board.height} (scale ${scale}x).\nSaved: ${file}\nWatch live: ${boardUrl}`,
+        text:
+          `Rendered '${board.name}' at ${board.width}×${board.height} (scale ${scale}x).\n` +
+          `Saved: ${file}\nWatch live: ${boardUrl}`,
       },
     ],
   };

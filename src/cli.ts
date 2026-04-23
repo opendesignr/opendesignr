@@ -25,6 +25,7 @@ import {
   runSkillsList,
   runSkillsCatalog,
   runSkillsRefreshBuiltin,
+  runSkillsRemove,
 } from "./commands/skills.js";
 import {
   runDesignAdd,
@@ -428,6 +429,14 @@ skills
   .description("List skills installed under ./.claude/skills/")
   .action(async () => {
     await runSkillsList();
+  });
+
+skills
+  .command("remove")
+  .argument("<names...>", "Skill names to remove from ./.claude/skills/")
+  .description("Uninstall curated skills to slim down the agent's baseline context")
+  .action(async (names: string[]) => {
+    await runSkillsRemove(names);
   });
 
 skills

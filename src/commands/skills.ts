@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { cp, readdir, readFile, mkdir } from "node:fs/promises";
+import { cp, readdir, readFile, mkdir, rm, lstat } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,7 +48,6 @@ const CATALOG: Record<string, { url: string; summary: string }> = {
 const DEFAULT_INSTALL = [
   "frontend-design",
   "web-design-guidelines",
-  "ui-ux-pro-max",
   "dotlottie-web",
 ];
 
@@ -82,6 +81,43 @@ export async function runSkillsInstall(
     await runNpx(["skills", "add", entry.url, "-y"], cwd);
     ok(`installed ${name}`);
   }
+}
+
+export async function runSkillsRemove(names: string[]): Promise<void> {
+  const cwd = process.cwd();
+  const skillsDir = resolve(cwd, ".claude/skills");
+  if (!existsSync(skillsDir)) {
+    note("no .claude/skills/ directory — nothing to remove");
+    return;
+  }
+  if (names.length === 0) {
+    throw new Error(
+      `skills remove needs at least one name. Try \`boardwright skills list\` to see installed skills.`,
+    );
+  }
+  for (const name of names) {
+    if (BUILTIN_SKILLS.includes(name)) {
+      note(`skip ${name} — built-in; refresh with \`skills refresh-builtin\` instead`);
+      continue;
+    }
+    const target = resolve(skillsDir, name);
+    if (!existsSync(target)) {
+      note(`skip ${name} — not installed`);
+      continue;
+    }
+    // npx skills add creates symlinks under .claude/skills/ pointing into
+    // .agents/skills/<name>/. Remove both so the skill fully disappears.
+    const lst = await lstat(target);
+    if (lst.isSymbolicLink()) {
+      const agentsDir = resolve(cwd, ".agents/skills", name);
+      if (existsSync(agentsDir)) await rm(agentsDir, { recursive: true, force: true });
+      await rm(target);
+    } else {
+      await rm(target, { recursive: true, force: true });
+    }
+    ok(`removed ${name}`);
+  }
+  note(`reload your chat drawer / restart Claude Code for the agent to drop the skill.`);
 }
 
 export async function runSkillsList(): Promise<void> {

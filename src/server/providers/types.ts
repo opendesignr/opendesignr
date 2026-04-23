@@ -42,7 +42,18 @@ export type NormalizedEvent =
       costUsd: number | null;
       finalText: string;
       errorMessage?: string;
+      usage?: TurnUsage;
     };
+
+export interface TurnUsage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheCreate: number;
+  /** Max (input + cache_read + cache_create) seen on any single assistant
+   *  message this turn — i.e. the peak prompt size shipped to the model. */
+  peakContext: number;
+}
 
 export interface ProviderRun {
   events: AsyncIterable<NormalizedEvent>;

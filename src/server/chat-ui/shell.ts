@@ -165,6 +165,99 @@ export const CHAT_SHELL_SCRIPT = String.raw`
   header.appendChild(actions);
   drawer.appendChild(header);
 
+  // context/token status bar — always visible, updates after every end event
+  var statusBar = el('div',
+    'display:flex;align-items:center;gap:10px;padding:6px var(--bw-s-5);' +
+    'border-bottom:1px solid var(--bw-line-subtle);background:var(--bw-bg-0);' +
+    'font-family:var(--bw-font-mono);font-size:10.5px;letter-spacing:0.2px;' +
+    'color:var(--bw-fg-subtle);'
+  );
+  var ctxFill = el('div',
+    'height:3px;background:var(--bw-accent);width:0%;border-radius:var(--bw-r-full);' +
+    'transition:width var(--bw-dur-med) var(--bw-ease),background var(--bw-dur-med) var(--bw-ease);'
+  );
+  var ctxTrack = el('div',
+    'flex:1;height:3px;background:var(--bw-line-subtle);border-radius:var(--bw-r-full);overflow:hidden;'
+  );
+  ctxTrack.appendChild(ctxFill);
+  var ctxLabel = el('span', 'white-space:nowrap;color:var(--bw-fg-muted);font-weight:600;', 'ctx —');
+  var cacheLabel = el('span', 'white-space:nowrap;opacity:0.7;', '');
+  var costLabel = el('span', 'white-space:nowrap;opacity:0.7;margin-left:auto;', '');
+  statusBar.appendChild(ctxLabel);
+  statusBar.appendChild(ctxTrack);
+  statusBar.appendChild(cacheLabel);
+  statusBar.appendChild(costLabel);
+  drawer.appendChild(statusBar);
+
+  // Session-level counters updated by the stream handler.
+  state.stats = {
+    peakContext: 0,        // max single-request prompt size seen (≈ conversation tokens)
+    cacheRead: 0,          // cumulative cache reads across turns
+    cacheCreate: 0,        // cumulative cache writes across turns
+    input: 0,              // cumulative fresh (uncached) input tokens
+    output: 0,             // cumulative output tokens
+    costUsd: 0,            // cumulative $ cost (null if any turn priced via subscription)
+    costUnknown: false,
+  };
+
+  // Sonnet 4.6 ships with a 1M context window. We render usage against it;
+  // if a future model bumps this, update here.
+  var CONTEXT_WINDOW = 1_000_000;
+
+  function fmtTokens(n) {
+    if (!n) return '0';
+    if (n >= 1_000_000) return (n / 1_000_000).toFixed(2) + 'M';
+    if (n >= 10_000) return Math.round(n / 1000) + 'K';
+    if (n >= 1_000) return (n / 1000).toFixed(1) + 'K';
+    return String(n);
+  }
+  function updateStatusBar() {
+    var s = state.stats;
+    var pctRaw = s.peakContext / CONTEXT_WINDOW;
+    var pct = Math.min(100, Math.round(pctRaw * 100));
+    ctxFill.style.width = pct + '%';
+    // Red if >80%, amber if >50%, accent otherwise.
+    if (pctRaw > 0.8) ctxFill.style.background = 'var(--bw-danger)';
+    else if (pctRaw > 0.5) ctxFill.style.background = 'var(--bw-warn)';
+    else ctxFill.style.background = 'var(--bw-accent)';
+    ctxLabel.textContent = 'ctx ' + fmtTokens(s.peakContext) + ' · ' + pct + '%';
+
+    // Honest cache ratio: cacheRead as a share of ALL prompt tokens shipped
+    // (fresh input + cache reads + cache writes). On the priming turn this
+    // is ~0% because we just wrote the cache; on warm turns it climbs fast.
+    var cacheDenom = s.cacheRead + s.input + s.cacheCreate;
+    var cachePct = cacheDenom > 0 ? Math.round((100 * s.cacheRead) / cacheDenom) : 0;
+    cacheLabel.textContent = 'cache ' + cachePct + '% · out ' + fmtTokens(s.output);
+
+    if (s.costUnknown) costLabel.textContent = 'sub';
+    else if (s.costUsd > 0) costLabel.textContent = '$' + s.costUsd.toFixed(3);
+    else costLabel.textContent = '';
+  }
+  function resetStats() {
+    state.stats.peakContext = 0;
+    state.stats.cacheRead = 0;
+    state.stats.cacheCreate = 0;
+    state.stats.input = 0;
+    state.stats.output = 0;
+    state.stats.costUsd = 0;
+    state.stats.costUnknown = false;
+    updateStatusBar();
+  }
+  function recordTurnUsage(u, costUsd) {
+    if (!u) return;
+    if (typeof u.peakContext === 'number' && u.peakContext > state.stats.peakContext) {
+      state.stats.peakContext = u.peakContext;
+    }
+    state.stats.cacheRead += u.cacheRead || 0;
+    state.stats.cacheCreate += u.cacheCreate || 0;
+    state.stats.input += u.input || 0;
+    state.stats.output += u.output || 0;
+    if (costUsd == null) state.stats.costUnknown = true;
+    else state.stats.costUsd += costUsd;
+    updateStatusBar();
+  }
+  updateStatusBar();
+
   // messages list
   var list = el('div',
     'flex:1;overflow-y:auto;padding:var(--bw-s-4) var(--bw-s-5);display:flex;flex-direction:column;gap:10px;' +

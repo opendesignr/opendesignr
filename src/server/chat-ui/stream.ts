@@ -319,13 +319,31 @@ export const CHAT_STREAM_SCRIPT = String.raw`
         hideThinking();
         asst = null;
         if (payload && payload.turns) {
+          var metaParts = [
+            payload.turns + ' turn' + (payload.turns === 1 ? '' : 's'),
+            (payload.duration_ms / 1000).toFixed(1) + 's',
+          ];
+          var u = payload.usage;
+          if (u && (u.input || u.output || u.cacheRead || u.cacheCreate)) {
+            var freshIn = u.input || 0;
+            var cachedIn = u.cacheRead || 0;
+            var cacheWrite = u.cacheCreate || 0;
+            var totalIn = freshIn + cachedIn + cacheWrite;
+            var cachePct = totalIn > 0 ? Math.round((100 * cachedIn) / totalIn) : 0;
+            metaParts.push(
+              fmtTokens(totalIn) + ' in (' + cachePct + '% cached) · ' +
+              fmtTokens(u.output || 0) + ' out'
+            );
+          }
           var meta = el('div',
             'font-size:10.5px;color:var(--bw-fg-subtle);align-self:flex-start;margin-top:-2px;' +
             'font-family:var(--bw-font-mono);letter-spacing:0.2px;',
-            payload.turns + ' turn' + (payload.turns === 1 ? '' : 's') +
-              ' · ' + ((payload.duration_ms / 1000).toFixed(1)) + 's'
+            metaParts.join(' · ')
           );
           list.appendChild(meta);
+        }
+        if (payload && payload.usage) {
+          recordTurnUsage(payload.usage, payload.cost_usd);
         }
         clearActiveJobMarker();
       } else if (event === 'aborted') {

@@ -1,4 +1,10 @@
-import type { NormalizedEvent, Provider, ProviderRun, AttachedFile } from "../providers/index.js";
+import type {
+  NormalizedEvent,
+  Provider,
+  ProviderRun,
+  AttachedFile,
+  TurnUsage,
+} from "../providers/index.js";
 
 export interface TurnOutput {
   sessionId: string | null;
@@ -12,6 +18,23 @@ export interface TurnOutput {
   costUsd: number | null;
   aborted: boolean;
   errored: string | null;
+  usage: TurnUsage;
+}
+
+export function emptyUsage(): TurnUsage {
+  return { input: 0, output: 0, cacheRead: 0, cacheCreate: 0, peakContext: 0 };
+}
+
+export function sumUsage(...parts: TurnUsage[]): TurnUsage {
+  const out = emptyUsage();
+  for (const p of parts) {
+    out.input += p.input;
+    out.output += p.output;
+    out.cacheRead += p.cacheRead;
+    out.cacheCreate += p.cacheCreate;
+    if (p.peakContext > out.peakContext) out.peakContext = p.peakContext;
+  }
+  return out;
 }
 
 export function sumCost(...parts: (number | null)[]): number | null {
@@ -56,6 +79,7 @@ export async function runTurn(opts: RunTurnOpts): Promise<TurnOutput> {
     costUsd: 0,
     aborted: false,
     errored: null,
+    usage: emptyUsage(),
   };
 
   const run = opts.provider.runTurn({
@@ -147,6 +171,7 @@ function dispatch(
       out.durationMs = ev.durationMs;
       out.costUsd = ev.costUsd;
       out.finalText = ev.finalText;
+      if (ev.usage) out.usage = ev.usage;
       if (ev.subtype === "aborted") out.aborted = true;
       if (ev.subtype === "error") {
         out.errored = ev.errorMessage ?? out.errored ?? "provider error";

@@ -408,11 +408,18 @@ body.bw-theme-dark {
   cursor: pointer;
   transform: translate3d(var(--bw-rail-shift), 0, 0);
   transition: transform var(--bw-dur-slow) var(--bw-ease),
+              opacity var(--bw-dur-med) var(--bw-ease),
               background var(--bw-dur-fast) var(--bw-ease),
               border-color var(--bw-dur-fast) var(--bw-ease);
 }
 .bw-design-pill:hover { background: rgba(255,255,255,0.95); border-color: var(--bw-line-strong); }
 .bw-design-pill:active { transform: translate3d(var(--bw-rail-shift), 0, 0) translateY(1px); }
+/* Tuck the DESIGN pill out of the way while the chat drawer covers its rail. */
+body.bw-chat-open .bw-design-pill {
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(var(--bw-rail-shift), 0, 0) scale(0.55);
+}
 
 /* ─────────────────────────────────────────────────────────
    Inputs

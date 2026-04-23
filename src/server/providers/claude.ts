@@ -232,6 +232,13 @@ function makeRun(input: ProviderTurnInput): ProviderRun {
     let currentResumeId: string | undefined = input.resumeId;
     let resultEmitted = false;
     let retryWithoutResume = false;
+    const usageTotals = {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheCreate: 0,
+      peakContext: 0,
+    };
 
     // At most two attempts: original (maybe with resume), then fresh if the
     // resume id turned out to be stale. The inner loop re-enters on retry.
@@ -252,7 +259,7 @@ function makeRun(input: ProviderTurnInput): ProviderRun {
           settingSources: ["project"],
           permissionMode: "bypassPermissions",
           model: "claude-sonnet-4-6",
-          maxTurns: 500,
+          maxTurns: 80,
           resume: currentResumeId,
           mcpServers: {
             boardwright: makeBoardwrightMcpServer(input.serverUrl),
@@ -289,6 +296,19 @@ function makeRun(input: ProviderTurnInput): ProviderRun {
         }
 
         if (msg.type === "assistant") {
+          const u = msg.message.usage;
+          if (u) {
+            const inTok = u.input_tokens ?? 0;
+            const outTok = u.output_tokens ?? 0;
+            const cr = u.cache_read_input_tokens ?? 0;
+            const cc = u.cache_creation_input_tokens ?? 0;
+            usageTotals.input += inTok;
+            usageTotals.output += outTok;
+            usageTotals.cacheRead += cr;
+            usageTotals.cacheCreate += cc;
+            const ctx = inTok + cr + cc;
+            if (ctx > usageTotals.peakContext) usageTotals.peakContext = ctx;
+          }
           for (const block of msg.message.content) {
             if (block.type === "text" && block.text) {
               yield { kind: "text", text: block.text };
@@ -440,6 +460,19 @@ function makeRun(input: ProviderTurnInput): ProviderRun {
           }
 
           resultEmitted = true;
+          const cacheHitPct =
+            usageTotals.cacheRead + usageTotals.input > 0
+              ? Math.round(
+                  (100 * usageTotals.cacheRead) /
+                    (usageTotals.cacheRead + usageTotals.input),
+                )
+              : 0;
+          console.log(
+            `[providers/claude ${input.reqId}] ${input.label} usage: ` +
+              `in=${usageTotals.input} out=${usageTotals.output} ` +
+              `cache_read=${usageTotals.cacheRead} cache_create=${usageTotals.cacheCreate} ` +
+              `hit=${cacheHitPct}% turns=${msg.num_turns} cost=$${(msg.total_cost_usd ?? 0).toFixed(4)}`,
+          );
           yield {
             kind: "result",
             subtype: isSuccess ? "success" : "error",
@@ -447,6 +480,7 @@ function makeRun(input: ProviderTurnInput): ProviderRun {
             durationMs: msg.duration_ms,
             costUsd: msg.total_cost_usd ?? 0,
             finalText,
+            usage: { ...usageTotals },
             ...(errorMessage ? { errorMessage } : {}),
           };
           return;

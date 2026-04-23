@@ -147,6 +147,7 @@ export const CHAT_SUBMIT_RESTORE_SCRIPT = String.raw`
     setSendBtnSend();
     while (list.firstChild) list.removeChild(list.firstChild);
     renderWelcome();
+    resetStats();
     saveStateSoon();
     if (state.open) input.focus();
   }

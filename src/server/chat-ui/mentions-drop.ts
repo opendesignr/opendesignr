@@ -305,12 +305,14 @@ export const CHAT_MENTIONS_DROP_SCRIPT = String.raw`
       drawer.style.opacity = '1';
       drawer.style.pointerEvents = 'auto';
       bubble.classList.add('is-hidden');
+      document.body.classList.add('bw-chat-open');
       setTimeout(function () { input.focus(); }, 120);
     } else {
       drawer.style.transform = 'translate3d(100%,0,0)';
       drawer.style.opacity = '0';
       drawer.style.pointerEvents = 'none';
       bubble.classList.remove('is-hidden');
+      document.body.classList.remove('bw-chat-open');
     }
   }
 
