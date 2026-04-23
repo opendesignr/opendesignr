@@ -45,7 +45,7 @@ const DEFAULT_MODEL =
 // Generous — cold boots on NVIDIA's shared endpoint can take >60s for the
 // first chunk. The per-turn maxTurns limit is what actually caps runaway loops.
 const REQUEST_TIMEOUT_MS = 10 * 60_000;
-const MAX_TURNS = 30;
+const MAX_TURNS = 500;
 
 function buildTools(): ToolExec[] {
   return [

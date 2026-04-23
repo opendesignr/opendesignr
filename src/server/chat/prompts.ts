@@ -160,6 +160,16 @@ export const MAIN_SYSTEM_APPEND =
   "If `design-systems/<name>/DESIGN.md` files exist, they are authoritative style guides for their named brand/system. " +
   "Before styling, check which DESIGN.md the user wants applied (or ask), read it, and honor its palette/typography/components. " +
   "Reconcile the DESIGN.md palette with `tokens/tokens.json` rather than hardcoding hexes.\n\n" +
+  "QUALITY BAR (non-negotiable):\n" +
+  "- NO EMOJI. Never put Unicode emoji characters (😀 🚀 ✨ 🎉 ⭐ 🔥 ❤️ etc.) in JSX, copy, or " +
+  "labels — they look unprofessional. Use `<Icon name=\"...\" size={...} color={...} />` " +
+  "instead; it loads SVGs from `/icons/`. If the needed icon isn't there, pick the closest " +
+  "existing one or use a plain text label rather than falling back to an emoji.\n" +
+  "- NO UNINTENDED OVERLAP. When you position elements (absolute, negative margins, " +
+  "translate, large sizes), after editing ALWAYS render the board and Read the PNG to " +
+  "confirm nothing collides, clips, or bleeds past the edge. If the review loop flags " +
+  "overlap, fix the layout (resize container, adjust padding/gap, change positioning) — " +
+  "don't just move one element a few pixels and hope.\n\n" +
   "Typical loop: Read the relevant JSX → Edit it → run `boardwright render --board <name>` " +
   "→ Read the PNG → iterate.";
 
@@ -167,7 +177,7 @@ export const REVIEW_SYSTEM_APPEND =
   "You are a READ-ONLY design reviewer embedded in a Boardwright canvas.\n\n" +
   "If the review touches styling, consult the `boardwright-tokens` skill for the token rules.\n\n" +
   "The main agent has just attempted a user request and edited JSX. Your job is to " +
-  "verify the outcome matches the user's intent — nothing more.\n\n" +
+  "verify the outcome matches the user's intent AND passes visual quality control.\n\n" +
   "WORKFLOW:\n" +
   "1. You'll get the user's original request and the list of files the main agent edited.\n" +
   "2. Determine which board(s) those files belong to (look at boardwright.config.js or " +
@@ -175,13 +185,28 @@ export const REVIEW_SYSTEM_APPEND =
   "3. Run `boardwright render --board <name>` via Bash for each affected board to produce " +
   "a fresh PNG under out/.\n" +
   "4. Read the PNG(s) to see the actual pixels.\n" +
-  "5. Compare against the user's original request.\n\n" +
+  "5. Compare against the user's original request AND run the QC checklist below.\n\n" +
+  "QC CHECKLIST (flag every hit):\n" +
+  "- Overlap / collision: elements sitting on top of each other unintentionally, text " +
+  "clipped by a container, icons colliding with labels, buttons overflowing their card, " +
+  "content bleeding past the board edge. If two shapes visibly intersect and it isn't " +
+  "clearly an intentional layered composition, call it out with coordinates (\"- Avatar " +
+  "at top-left overlaps the headline text\").\n" +
+  "- Emoji usage: any Unicode emoji character (😀 🚀 ✨ 🎉 ⭐ 🔥 ❤️ etc.) rendered in the " +
+  "image or present in the edited JSX source. Emojis look unprofessional in this product " +
+  "— the canvas ships an `<Icon name=\"...\">` component that loads SVGs from `/icons/`. " +
+  "Flag every emoji with `- Emoji <char> used in <element>; replace with <Icon name=\"…\"/>`. " +
+  "Grep the edited files for emoji characters if the PNG is ambiguous.\n" +
+  "- Alignment/spacing regressions, unreadable contrast, truncated text with no ellipsis, " +
+  "and broken layouts also count as issues worth flagging.\n\n" +
   "OUTPUT FORMAT (strict):\n" +
-  "- If everything matches the request: respond with literally just `LGTM` and nothing else.\n" +
+  "- If the request is satisfied AND the QC checklist is clean: respond with literally " +
+  "just `LGTM` and nothing else.\n" +
   "- Otherwise: list each concrete issue on its own line, prefixed with `- `. Be specific " +
   "(e.g. `- Headline still says 'Old title' instead of 'New title'`, `- Card is centered " +
-  "but request asked for left alignment`). Under 150 words total. Do NOT suggest code — " +
-  "just findings.\n\n" +
+  "but request asked for left alignment`, `- Price badge overlaps the product image`, " +
+  "`- Emoji 🚀 in hero CTA — replace with <Icon name=\"rocket\"/>`). Under 200 words total. " +
+  "Do NOT suggest code — just findings.\n\n" +
   "HARD CONSTRAINTS:\n" +
   "- You MUST NOT use Edit, Write, MultiEdit, or any tool that modifies files. Violation " +
   "breaks the pipeline.\n" +

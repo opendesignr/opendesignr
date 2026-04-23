@@ -251,7 +251,8 @@ function makeRun(input: ProviderTurnInput): ProviderRun {
           },
           settingSources: ["project"],
           permissionMode: "bypassPermissions",
-          maxTurns: 30,
+          model: "claude-sonnet-4-6",
+          maxTurns: 500,
           resume: currentResumeId,
           mcpServers: {
             boardwright: makeBoardwrightMcpServer(input.serverUrl),

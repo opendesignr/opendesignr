@@ -141,10 +141,26 @@ export const CHAT_STREAM_SCRIPT = String.raw`
 
   function attachImage(card, b64, mime) {
     var img = el('img',
-      'display:block;margin-top:8px;max-width:100%;border-radius:var(--bw-r-sm);' +
-      'border:1px solid var(--bw-line-subtle);background:var(--bw-bg-2);'
+      'display:block;margin-top:8px;max-width:100%;max-height:320px;width:auto;height:auto;' +
+      'object-fit:contain;border-radius:var(--bw-r-sm);' +
+      'border:1px solid var(--bw-line-subtle);background:var(--bw-bg-2);cursor:zoom-in;'
     );
     img.src = 'data:' + (mime || 'image/png') + ';base64,' + b64;
+    img.title = 'Click to open full-size in a new tab';
+    img.addEventListener('click', function () {
+      try {
+        var w = window.open('', '_blank');
+        if (!w) return;
+        var full = w.document.createElement('img');
+        full.src = img.src;
+        full.style.maxWidth = '100%';
+        full.style.display = 'block';
+        full.style.margin = '0 auto';
+        w.document.body.style.margin = '0';
+        w.document.body.style.background = '#111';
+        w.document.body.appendChild(full);
+      } catch (_e) {}
+    });
     card.appendChild(img);
     scrollDown();
   }
