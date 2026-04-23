@@ -26,6 +26,14 @@ export function isProviderId(value: unknown): value is ProviderId {
 
 export type { Provider, ProviderId } from "./types.js";
 export type {
+  AskUserBatchFn,
+  AskUserBatchInvocation,
+  AskUserBatchQuestion,
+  AskUserBatchResult,
+  AskUserFn,
+  AskUserInvocation,
+  AskUserOption,
+  AskUserResult,
   AttachedFile,
   NormalizedEvent,
   PreflightResult,

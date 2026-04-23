@@ -8,6 +8,47 @@ export interface AttachedFile {
   size: number;
 }
 
+export interface AskUserOption {
+  id: string;
+  label: string;
+}
+
+export interface AskUserInvocation {
+  question: string;
+  options: AskUserOption[];
+  allowSkip?: boolean;
+  allowOther?: boolean;
+}
+
+export interface AskUserResult {
+  choiceId?: string;
+  text?: string;
+  skipped?: boolean;
+  aborted?: boolean;
+}
+
+export type AskUserFn = (req: AskUserInvocation) => Promise<AskUserResult>;
+
+export interface AskUserBatchQuestion {
+  question: string;
+  options: AskUserOption[];
+  allowSkip?: boolean;
+  allowOther?: boolean;
+}
+
+export interface AskUserBatchInvocation {
+  questions: AskUserBatchQuestion[];
+}
+
+export interface AskUserBatchResult {
+  answers: AskUserResult[];
+  aborted?: boolean;
+}
+
+export type AskUserBatchFn = (
+  req: AskUserBatchInvocation,
+) => Promise<AskUserBatchResult>;
+
 export interface ProviderTurnInput {
   prompt: string;
   cwd: string;
@@ -18,6 +59,8 @@ export interface ProviderTurnInput {
   reqId: string;
   label: "main" | "review" | "fix";
   files?: AttachedFile[];
+  askUser?: AskUserFn;
+  askUserBatch?: AskUserBatchFn;
 }
 
 export type NormalizedEvent =

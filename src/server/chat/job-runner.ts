@@ -1,7 +1,15 @@
-import type { Provider, ProviderRun } from "../providers/index.js";
+import type {
+  AskUserBatchFn,
+  AskUserBatchInvocation,
+  AskUserFn,
+  AskUserInvocation,
+  Provider,
+  ProviderRun,
+} from "../providers/index.js";
 import type { AttachedFile, SelectedElement } from "./types.js";
 import type { Job } from "./job-registry.js";
 import { appendEvent, finishJob } from "./job-registry.js";
+import { registerQuestion } from "./ask-registry.js";
 import {
   FIX_SYSTEM_APPEND,
   MAIN_SYSTEM_APPEND,
@@ -49,6 +57,59 @@ export async function runJob(job: Job, input: RunJobInput): Promise<void> {
     job.currentQuery = null;
   };
 
+  const askUser: AskUserFn = async (req: AskUserInvocation) => {
+    const { id, promise } = registerQuestion(job.id);
+    send("ask_question", {
+      questionId: id,
+      question: req.question,
+      options: req.options,
+      allowSkip: req.allowSkip ?? true,
+      allowOther: req.allowOther ?? true,
+    });
+    const answer = await promise;
+    send("ask_answer", {
+      questionId: id,
+      answer,
+    });
+    return answer;
+  };
+
+  const askUserBatch: AskUserBatchFn = async (req: AskUserBatchInvocation) => {
+    const { id, promise } = registerQuestion(job.id);
+    send("ask_batch", {
+      questionId: id,
+      questions: req.questions.map((q) => ({
+        question: q.question,
+        options: q.options,
+        allowSkip: q.allowSkip ?? true,
+        allowOther: q.allowOther ?? true,
+      })),
+    });
+    const answer = await promise;
+    // The drawer UI packs all answers into `answer.text` as JSON when a batch
+    // completes; bare `{aborted: true}` comes through on cancel/TTL. Either
+    // way, unmarshal back to the shape the tool handler expects.
+    if (answer.aborted) {
+      send("ask_answer", { questionId: id, answer: { aborted: true } });
+      return { answers: [], aborted: true };
+    }
+    let answers: Array<{
+      choiceId?: string;
+      text?: string;
+      skipped?: boolean;
+    }> = [];
+    if (answer.text) {
+      try {
+        const parsed = JSON.parse(answer.text);
+        if (Array.isArray(parsed)) answers = parsed;
+      } catch {
+        /* ignore malformed payload */
+      }
+    }
+    send("ask_answer", { questionId: id, answer: { batchAnswers: answers } });
+    return { answers };
+  };
+
   try {
     // ---------- MAIN TURN ----------
     const main = await runTurn({
@@ -71,6 +132,8 @@ export async function runJob(job: Job, input: RunJobInput): Promise<void> {
       isAborted,
       onRunStart,
       onRunEnd,
+      askUser,
+      askUserBatch,
     });
 
     if (main.sessionId) job.sessionId = main.sessionId;
@@ -190,6 +253,8 @@ export async function runJob(job: Job, input: RunJobInput): Promise<void> {
       isAborted,
       onRunStart,
       onRunEnd,
+      askUser,
+      askUserBatch,
     });
 
     if (fix.aborted) {

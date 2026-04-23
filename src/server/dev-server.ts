@@ -22,6 +22,7 @@ import { CHAT_UI_SCRIPT } from "./chat-ui.js";
 import { ASSETS_UI_SCRIPT } from "./assets-ui.js";
 import {
   handleChatAbortRequest,
+  handleChatAnswerRequest,
   handleChatAttachRequest,
   handleChatProviderRequest,
   handleChatRequest,
@@ -224,6 +225,14 @@ export async function startDevServer(options: {
       await handleChatAttachRequest(req, res);
     } catch (err) {
       console.warn("[api/chat/attach] handler threw:", err);
+      try { res.end(); } catch { /* ignore */ }
+    }
+  });
+  app.use("/api/chat/answer", async (req, res) => {
+    try {
+      await handleChatAnswerRequest(req, res);
+    } catch (err) {
+      console.warn("[api/chat/answer] handler threw:", err);
       try { res.end(); } catch { /* ignore */ }
     }
   });

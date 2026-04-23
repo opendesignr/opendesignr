@@ -13,6 +13,8 @@ import {
   toolGenerateImageForElement,
 } from "../../mcp/tools/selection.js";
 import {
+  type AskUserBatchFn,
+  type AskUserFn,
   type NormalizedEvent,
   type PreflightResult,
   type Provider,
@@ -26,12 +28,196 @@ import {
 // HTTP endpoints in this same process. That also means selection state (the
 // user's current pick in the overview) is always coherent with what the
 // agent sees.
-function makeBoardwrightMcpServer(serverUrl: string) {
+function makeBoardwrightMcpServer(
+  serverUrl: string,
+  askUser?: AskUserFn,
+  askUserBatch?: AskUserBatchFn,
+) {
   const stylesShape = z.record(z.string(), z.string());
-  return createSdkMcpServer({
-    name: "boardwright",
-    version: "0.2.0",
-    tools: [
+  const slug = (s: string, i: number): string => {
+    const base = s
+      .toLowerCase()
+      .normalize("NFKD")
+      .replace(/[^a-z0-9\s-]/g, "")
+      .trim()
+      .replace(/\s+/g, "-")
+      .slice(0, 32);
+    return base || `opt-${i + 1}`;
+  };
+  const slugifyOptions = (labels: string[]) => {
+    const seen = new Set<string>();
+    return labels.map((label, i) => {
+      let id = slug(label, i);
+      let n = 2;
+      while (seen.has(id)) id = `${slug(label, i)}-${n++}`;
+      seen.add(id);
+      return { id, label };
+    });
+  };
+  const toolDefs = [
+      tool(
+        "pick_option",
+        "Render an interactive multiple-choice card in the Boardwright chat drawer (numbered options, keyboard nav, optional freeform input, optional Skip) and block until the user picks. This is the ONLY correct way to present 2-6 design options / directions / alternatives — it replaces writing them in markdown prose. INPUT: `question` = one-sentence prompt (<~80 chars). `options` = flat string[] of 2-6 labels (`[\"Minimal — clean typographic\",\"Editorial — asymmetric split\",\"Product-led — with screenshot\"]`). `allowSkip`/`allowOther` are optional booleans (default true). MANDATORY TRIGGERS (call whenever any apply): user asks you to 'propose options' / 'show me directions' / 'seçenekler sun' / 'bana öneriler göster' / 'ne yapabiliriz' / 'alternatifler neler' / 'which do you recommend'; you're about to emit prose with 2-6 bold-labeled variants (A/B/C, 1/2/3, **name — description**) ending in '?'; or the brainstorming skill says to propose 2-3 directions. When in doubt, call `pick_option` — prose options are almost always wrong. DO NOT call for trivial yes/no, genuinely open-ended paste-copy asks, or reporting results after shipping.",
+        {
+          question: z.string(),
+          options: z.array(z.string()),
+          allowSkip: z.boolean().optional(),
+          allowOther: z.boolean().optional(),
+        },
+        async (args) => {
+          const payload = args as {
+            question: string;
+            options: string[];
+            allowSkip?: boolean;
+            allowOther?: boolean;
+          };
+          const options = slugifyOptions(payload.options ?? []);
+          if (!askUser) {
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: "pick_option is unavailable in this context — fall back to asking in plain text.",
+                },
+              ],
+              isError: true,
+            };
+          }
+          const res = await askUser({
+            question: payload.question,
+            options,
+            allowSkip: payload.allowSkip ?? true,
+            allowOther: payload.allowOther ?? true,
+          });
+          if (res.aborted) {
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: "User aborted before answering. Stop and wait for further instructions.",
+                },
+              ],
+            };
+          }
+          if (res.skipped) {
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: "User skipped this question. Proceed with a reasonable default and state what you assumed.",
+                },
+              ],
+            };
+          }
+          if (res.text) {
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: `User answered (freeform): ${res.text}`,
+                },
+              ],
+            };
+          }
+          if (res.choiceId) {
+            const opt = options.find((o) => o.id === res.choiceId);
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: opt
+                    ? `User picked: ${res.choiceId} — "${opt.label}"`
+                    : `User picked: ${res.choiceId}`,
+                },
+              ],
+            };
+          }
+          return {
+            content: [
+              { type: "text", text: "User gave no answer." },
+            ],
+          };
+        },
+      ),
+      tool(
+        "ask_questions",
+        "Render a SINGLE multi-step question card in the Boardwright chat drawer (progress dots top-right, auto-advance after each answer, left-arrow to revisit a previous step) and block until all questions are answered or the user aborts. PREFER THIS over sequential `pick_option` calls whenever you have 2+ planned questions — e.g. brainstorming a new board (purpose → dimensions → tone → content). Calling `pick_option` repeatedly stacks separate cards; `ask_questions` keeps everything in one compact card with progress. INPUT: `questions` = array of 2-8 `{ question: string, options: string[] (2-6 labels), allowSkip?: boolean, allowOther?: boolean }`. Returns a summary of every answer in order. If later questions genuinely depend on earlier answers, fall back to serial `pick_option` calls instead.",
+        {
+          questions: z.array(
+            z.object({
+              question: z.string(),
+              options: z.array(z.string()),
+              allowSkip: z.boolean().optional(),
+              allowOther: z.boolean().optional(),
+            }),
+          ),
+        },
+        async (args) => {
+          const payload = args as {
+            questions: Array<{
+              question: string;
+              options: string[];
+              allowSkip?: boolean;
+              allowOther?: boolean;
+            }>;
+          };
+          const questions = (payload.questions ?? []).map((q) => ({
+            question: q.question,
+            options: slugifyOptions(q.options ?? []),
+            allowSkip: q.allowSkip ?? true,
+            allowOther: q.allowOther ?? true,
+          }));
+          if (!askUserBatch) {
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: "ask_questions is unavailable in this context — fall back to asking in plain text.",
+                },
+              ],
+              isError: true,
+            };
+          }
+          if (questions.length === 0) {
+            return {
+              content: [
+                { type: "text", text: "No questions provided." },
+              ],
+              isError: true,
+            };
+          }
+          const res = await askUserBatch({ questions });
+          if (res.aborted) {
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: "User aborted before answering. Stop and wait for further instructions.",
+                },
+              ],
+            };
+          }
+          const lines = res.answers.map((ans, i) => {
+            const q = questions[i];
+            const qText = q ? q.question : `Question ${i + 1}`;
+            if (ans.aborted) return `Q${i + 1} (${qText}): aborted`;
+            if (ans.skipped) return `Q${i + 1} (${qText}): skipped`;
+            if (ans.text) return `Q${i + 1} (${qText}): freeform — ${ans.text}`;
+            if (ans.choiceId) {
+              const opt = q?.options.find((o) => o.id === ans.choiceId);
+              return opt
+                ? `Q${i + 1} (${qText}): ${ans.choiceId} — "${opt.label}"`
+                : `Q${i + 1} (${qText}): ${ans.choiceId}`;
+            }
+            return `Q${i + 1} (${qText}): (no answer)`;
+          });
+          return {
+            content: [
+              { type: "text", text: `User answers:\n${lines.join("\n")}` },
+            ],
+          };
+        },
+      ),
       tool(
         "get_current_selection",
         "Return whatever element(s) the user currently has selected in the Boardwright overview. Use this FIRST when the user says 'this' / 'the selected thing' / 'it'.",
@@ -161,7 +347,17 @@ function makeBoardwrightMcpServer(serverUrl: string) {
             args as Parameters<typeof toolGenerateImageForElement>[1],
           ),
       ),
-    ],
+    ];
+  // IMPORTANT: server name differs from the stdio MCP server's name
+  // ("boardwright", registered via the canvas's `.mcp.json`). If both used
+  // the same name the project-level .mcp.json wins and our tools that are
+  // UNIQUE to the drawer (pick_option, patch_selected_style, etc.) become
+  // invisible to the model. Renaming scopes us into our own namespace and
+  // keeps both servers' tool catalogs intact.
+  return createSdkMcpServer({
+    name: "bwc",
+    version: "0.2.0",
+    tools: toolDefs,
   });
 }
 
@@ -251,6 +447,17 @@ function makeRun(input: ProviderTurnInput): ProviderRun {
         options: {
           cwd: input.cwd,
           tools: { type: "preset", preset: "claude_code" },
+          // Two bans:
+          //   • `AskUserQuestion` — claude_code built-in, not wired to our
+          //     drawer UI; if the model calls it, it errors out and then the
+          //     model falls back to prose instead of our `pick_option`.
+          //   • `ToolSearch` — lets the model rummage the deferred-tool index
+          //     looking for multiple-choice pickers. Our MCP tools are NOT in
+          //     that index (it covers only claude_code built-ins), so every
+          //     search for `pick_option` returns "not found" and the model
+          //     bails. Disabling ToolSearch forces the model to use the
+          //     eagerly-loaded tool list — which is where our MCP tools live.
+          disallowedTools: ["AskUserQuestion", "ToolSearch"],
           systemPrompt: {
             type: "preset",
             preset: "claude_code",
@@ -262,7 +469,13 @@ function makeRun(input: ProviderTurnInput): ProviderRun {
           maxTurns: 80,
           resume: currentResumeId,
           mcpServers: {
-            boardwright: makeBoardwrightMcpServer(input.serverUrl),
+            // key must match the server name used in createSdkMcpServer —
+            // tools surface to the model as `mcp__<key>__<tool>`.
+            bwc: makeBoardwrightMcpServer(
+              input.serverUrl,
+              input.askUser,
+              input.askUserBatch,
+            ),
           },
         },
       });

@@ -1,4 +1,6 @@
 import type {
+  AskUserBatchFn,
+  AskUserFn,
   NormalizedEvent,
   Provider,
   ProviderRun,
@@ -66,6 +68,8 @@ export interface RunTurnOpts {
   isAborted: () => boolean;
   onRunStart?: (run: ProviderRun) => void;
   onRunEnd?: () => void;
+  askUser?: AskUserFn;
+  askUserBatch?: AskUserBatchFn;
 }
 
 export async function runTurn(opts: RunTurnOpts): Promise<TurnOutput> {
@@ -92,6 +96,8 @@ export async function runTurn(opts: RunTurnOpts): Promise<TurnOutput> {
     reqId: opts.reqId,
     label: opts.label,
     files: opts.files,
+    askUser: opts.askUser,
+    askUserBatch: opts.askUserBatch,
   });
   opts.onRunStart?.(run);
 

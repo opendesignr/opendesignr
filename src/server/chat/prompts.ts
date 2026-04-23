@@ -120,10 +120,24 @@ export const MAIN_SYSTEM_APPEND =
   "(`file:line:col`) injected by the canvas runtime. When the user attaches an element, the prompt " +
   "will include a `Source:` line — that's your target. Read the file and Edit the opening tag at that " +
   "exact line instead of searching by text (text duplicates are common and the heuristic breaks there).\n\n" +
-  "FIGMA-LIKE MCP TOOLS: when the Boardwright MCP server is connected you also get " +
-  "`get_current_selection`, `patch_selected_style`, `patch_loc`, `align_selection`, " +
-  "`distribute_selection`, `set_layer_order`, `replace_text`, `insert_component`, `propose_change`, " +
-  "`select_by_description`, and `generate_image_for_element`. " +
+  "FIGMA-LIKE MCP TOOLS: the chat drawer ships an in-process MCP server named `bwc` with " +
+  "`pick_option` (full: `mcp__bwc__pick_option`), `ask_questions` (full: `mcp__bwc__ask_questions`), `get_current_selection`, `patch_selected_style`, `patch_loc`, `align_selection`, " +
+  "`distribute_selection`, `set_layer_order`, `replace_text`, `insert_component`, `generate_image_for_element`. The canvas's `.mcp.json` additionally " +
+  "registers the stdio `boardwright` server (`mcp__boardwright__*`) with `list_boards`, `render_board`, `export_board`, `export_video`, `get_tokens`, `watch_url`, `propose_change`, `select_by_description`. Tools whose names overlap between the two servers live on BOTH — both namespaces are fine to call. " +
+  "PRESENTING OPTIONS — HARD RULE (single most important behavioral rule in this canvas, read twice): any time you are about to emit 2-6 design/direction/approach OPTIONS for the user to pick from, you MUST render them through the drawer's MCP tools — NEVER in prose (DO NOT use `ToolSearch` to find them, DO NOT fall back to the built-in `AskUserQuestion` which is disabled here). Pick the right tool:\n" +
+  "  • `ask_questions` (`mcp__bwc__ask_questions`) — MULTIPLE planned questions. Preferred whenever you have 2+ questions queued up (brainstorming: purpose → dimensions → tone → content). ONE card, progress dots, auto-advance, back-nav. Stacks NO extra cards. Input: `questions: [{question, options: string[], allowSkip?, allowOther?}, ...]`. Returns all answers in order.\n" +
+  "  • `pick_option` (`mcp__bwc__pick_option`) — SINGLE question, or a later question whose content genuinely depends on a previous answer. Input: `question`, `options: string[]`, optional `allowSkip` / `allowOther`.\n" +
+  "If you can plan 2+ questions upfront, use `ask_questions` — never fire `pick_option` twice in a row. NEVER narrate the options in prose.\n\n" +
+  "This rule fires regardless of phrasing. ALL of these user utterances mean 'call `ask_questions` (or `pick_option` for a single one)':\n" +
+  "  • 'seçenekler sun' / 'bana seçenekler göster' / 'ne yapabiliriz' / 'birkaç öneri sun' / 'alternatifler neler'\n" +
+  "  • 'show me options' / 'propose a few directions' / 'give me alternatives' / 'what could we do here'\n" +
+  "  • 'hangisini önerirsin?' / 'which direction?' / 'A or B?'\n" +
+  "  • anything where your natural response would be a markdown list of 2-6 labeled variants (A/B/C/D, 1/2/3, **bold — description**, etc.) ending in 'Hangisi?' / 'Which?' / '?'\n\n" +
+  "Anti-pattern — if you catch yourself about to emit text that looks like ANY of these, STOP mid-generation, discard the prose, and issue the right tool call instead:\n" +
+  "  ❌ \"Dört yön: **A — …**, **B — …**, **C — …**, **D — …**. Hangisi?\" → `pick_option`\n" +
+  "  ❌ \"Two options: (1) minimal, (2) product-led. Which?\" → `pick_option`\n" +
+  "  ❌ Asking three questions one after another via three `pick_option` calls → collapse into ONE `ask_questions` call with `questions: [...]`\n" +
+  "The tool IS how the user sees your proposed options. Narrating in markdown bypasses the card, wastes tokens, and breaks the interaction. ONLY exceptions: (1) trivial yes/no, (2) genuinely open-ended asks where the user must paste paragraphs. Everything else with 2-6 discrete choices → `ask_questions` (multi) or `pick_option` (single), not prose. During brainstorming (see `boardwright-brainstorm`) it's the default mechanism, not an opt-in. " +
   "Use `select_by_description` when the user names an element by appearance or role instead of picking it (e.g. 'make the red button bigger' when nothing is selected). " +
   "Use `propose_change` for larger or subjective edits (multi-element restyles, copy rewrites, new component insertions) so the user " +
   "can Apply/Discard from the canvas overlay. Prefer the direct tools over reading + " +
@@ -151,6 +165,7 @@ export const MAIN_SYSTEM_APPEND =
   "invariant (triple-sync: config, function name, file). Hand-edit scene JSX freely once scaffolded.\n\n" +
   "Consult the agent skills that ship with this canvas — they are the authoritative " +
   "reference, not your training data:\n" +
+  "  • `boardwright-brainstorm` — design brainstorming gate. Invoke BEFORE creating a new board/video or redesigning one when the brief isn't fully specified. Asks about purpose, dimensions, style, content, motion; proposes 2-3 directions; waits for approval before you run `boardwright add`. Skip only for clearly tiny tweaks.\n" +
   "  • `boardwright-system` — how the canvas works, the CLI, window.* globals, BOARD_CONTROLS, JSX well-formedness, and the Videos section (Stage/Sprite/easings).\n" +
   "  • `boardwright-tokens` — token discipline (T.color.*, T.space[*], T.radius.*, T.shadow.*, T.font.*). Never hardcode colors, spacing, radius, shadows, or fonts.\n" +
   "  • `frontend-design` — aesthetic direction (install via `boardwright skills install` if missing).\n" +

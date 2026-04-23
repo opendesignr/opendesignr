@@ -11,6 +11,10 @@ import {
   writeSseFrame,
 } from "./chat/job-registry.js";
 import { runJob } from "./chat/job-runner.js";
+import {
+  cancelQuestionsForJob,
+  resolveQuestion,
+} from "./chat/ask-registry.js";
 
 export type { ChatContext } from "./chat/types.js";
 export { MAIN_SYSTEM_APPEND } from "./chat/prompts.js";
@@ -183,6 +187,9 @@ export async function handleChatAbortRequest(
     return;
   }
   job.aborted = true;
+  // Unblock any pick_option tool handlers waiting on a pick — otherwise
+  // the SDK sits forever awaiting a tool result after interrupt().
+  cancelQuestionsForJob(jobId);
   // Best-effort immediate interrupt of the in-flight SDK request. If the loop
   // happens to be between turns (currentQuery cleared), the next runTurn's
   // first isAborted() check will bail out right away.
@@ -294,4 +301,73 @@ export async function handleChatAttachRequest(
       /* ignore */
     }
   }
+}
+
+
+export async function handleChatAnswerRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
+  if (req.method !== "POST") {
+    res.statusCode = 405;
+    res.end("Method Not Allowed");
+    return;
+  }
+  let body = "";
+  for await (const chunk of req) {
+    body += typeof chunk === "string" ? chunk : chunk.toString();
+    if (body.length > 32_768) {
+      res.statusCode = 413;
+      res.end("payload too large");
+      return;
+    }
+  }
+  let parsed: {
+    questionId?: string;
+    choiceId?: string;
+    text?: string;
+    skipped?: boolean;
+    answers?: unknown;
+  };
+  try {
+    parsed = JSON.parse(body || "{}");
+  } catch {
+    res.statusCode = 400;
+    res.end("Invalid JSON");
+    return;
+  }
+  const questionId =
+    typeof parsed.questionId === "string" ? parsed.questionId : "";
+  if (!questionId) {
+    res.statusCode = 400;
+    res.end("`questionId` required");
+    return;
+  }
+  // Batch submit: UI packs all answers for an `ask_questions` card into
+  // `answers[]`. Marshal the array through the single-answer `text` field so
+  // the ask-registry stays shape-agnostic; the askUserBatch callback in
+  // job-runner unmarshals it back.
+  const answer = Array.isArray(parsed.answers)
+    ? { text: JSON.stringify(parsed.answers) }
+    : {
+        choiceId:
+          typeof parsed.choiceId === "string" && parsed.choiceId
+            ? parsed.choiceId
+            : undefined,
+        text:
+          typeof parsed.text === "string" && parsed.text.trim()
+            ? parsed.text.trim()
+            : undefined,
+        skipped: parsed.skipped === true,
+      };
+  const ok = resolveQuestion(questionId, answer);
+  res.statusCode = 200;
+  res.setHeader("Content-Type", "application/json");
+  res.end(
+    JSON.stringify(
+      ok
+        ? { ok: true }
+        : { ok: false, reason: "unknown or expired questionId" },
+    ),
+  );
 }
