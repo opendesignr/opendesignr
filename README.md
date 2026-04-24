@@ -1,5 +1,8 @@
 # Boardwright
 
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
+[![npm version](https://img.shields.io/npm/v/boardwright.svg)](https://www.npmjs.com/package/boardwright)
+
 Zero-build React canvas CLI for AI agents.
 
 Scaffold a design project, live-edit JSX with auto-reload, export pixel-perfect PNGs via Playwright. No bundler, no framework lock-in, no ceremony — just JSX, tokens, and a browser.
@@ -250,6 +253,18 @@ File editing (JSX, tokens) uses Claude Code's built-in `Read`/`Edit` tools, so M
 - Platform-specific token emit (Swift enums, CSS custom properties) from `tokens/tokens.json`.
 - Storybook-style MDX docs per board (optional).
 
+## Contributing
+
+Pull requests welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and sign the [CLA](CLA.md) (handled automatically on your first PR via cla-assistant.io).
+
+## Security
+
+Found a vulnerability? See [SECURITY.md](SECURITY.md) for private reporting channels. Please don't open public issues for security problems.
+
 ## License
 
-MIT
+Apache License 2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+"Boardwright" is a trademark of Ahmet Gül. The Apache License does not grant permission to use the Boardwright name, logo, or marks. You may fork, modify, and redistribute the code (including commercially), but you may not use the Boardwright brand for derivative products.
+
+**Commercial licensing, enterprise support, and custom deployments** — see [COMMERCIAL.md](COMMERCIAL.md) or email ahmet.gul.0@yandex.com.

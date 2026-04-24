@@ -17,7 +17,8 @@
     "test:unit": "vitest run",
     "test:smoke": "node scripts/smoke-refactor.mjs",
     "check": "npm run typecheck && npm run test:unit && npm run build && npm run test:smoke",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "npm run build",
+    "license:headers": "node scripts/add-license-header.mjs"
   },
   "engines": {
     "node": ">=20"
@@ -33,8 +34,16 @@
     "screenshot",
     "playwright"
   ],
-  "author": "Ahmet Gül",
-  "license": "MIT",
+  "author": "Ahmet Gül <ahmet.gul.0@yandex.com>",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/sydneyfunnelAIO/boardwright#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sydneyfunnelAIO/boardwright.git"
+  },
+  "bugs": {
+    "url": "https://github.com/sydneyfunnelAIO/boardwright/issues"
+  },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.2.114",
     "@anthropic-ai/sdk": "^0.90.0",
