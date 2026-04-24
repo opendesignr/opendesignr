@@ -136,8 +136,10 @@ export const CHAT_SELECTION_SCRIPT = String.raw`
         if (d && d.body) { fn(d, iframes[i]); touched++; }
       } catch (_) {}
     }
-    if (touched === 0) {
-      // Single-board view — listen on this doc.
+    if (touched === 0 && !document.getElementById('viewport')) {
+      // Single-board view — listen on this doc. In overview mode (#viewport
+      // present) with zero boards, do NOT attach to the parent doc — the
+      // chrome (chat drawer, app rail, top bar) is not selectable content.
       fn(document, null);
     }
   }

@@ -69,6 +69,11 @@ export const CHAT_SHELL_SCRIPT = String.raw`
     if (text != null) n.textContent = text;
     return n;
   }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
+      return c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : '&quot;';
+    });
+  }
 
   // -- Toggle bubble (always visible) ---------------------------------
   // Styling + hover + rail offset come from .bw-brand-bubble in ui-tokens.css.
@@ -115,24 +120,137 @@ export const CHAT_SHELL_SCRIPT = String.raw`
   var providerBadge = el('span',
     'font-size:10.5px;font-weight:600;letter-spacing:0.5px;text-transform:uppercase;' +
     'color:var(--bw-fg-subtle);background:var(--bw-bg-2);border:1px solid var(--bw-line-subtle);' +
-    'padding:2px 7px;border-radius:var(--bw-r-full);font-family:var(--bw-font-mono);',
+    'padding:2px 7px;border-radius:var(--bw-r-full);font-family:var(--bw-font-mono);user-select:none;',
     '…'
   );
   title.appendChild(providerBadge);
   header.appendChild(title);
-  // Resolve the active backend so the badge reads "via Claude" / "via Codex".
-  // Endpoint is server-static so a single fetch on mount suffices; failure
-  // leaves the placeholder dot in place rather than blocking the UI.
-  fetch('/api/chat/provider', { cache: 'no-store' })
-    .then(function (r) { return r.ok ? r.json() : null; })
-    .then(function (info) {
-      if (info && info.displayName) {
-        providerBadge.textContent = 'via ' + info.displayName;
-      } else {
-        providerBadge.style.display = 'none';
-      }
-    })
-    .catch(function () { providerBadge.style.display = 'none'; });
+  var providerState = null;
+  var providerPickerBtn = null;
+  var providerMenu = el('div',
+    'position:absolute;left:18px;right:18px;bottom:104px;z-index:3;display:none;max-height:58vh;overflow:auto;' +
+    'background:var(--bw-bg-1);border:1px solid var(--bw-line);border-radius:var(--bw-r-lg);' +
+    'box-shadow:0 18px 42px rgba(12,10,8,0.18);padding:10px;'
+  );
+  drawer.appendChild(providerMenu);
+  function providerLabel(id) {
+    return id === 'claude' ? 'Claude' : id === 'codex' ? 'Codex' : id === 'nvidia' ? 'NVIDIA NIM' : 'OpenCode Go';
+  }
+  function providerShortModel(id) {
+    if (!providerState || !providerState.settings) return '';
+    if (id === 'claude') return providerState.settings.providers.claude.model || '';
+    if (id === 'codex') return providerState.settings.providers.codex.model || '';
+    if (id === 'nvidia') return providerState.settings.providers.nvidia.model || '';
+    if (id === 'opencode') return providerState.settings.providers.opencode.model || '';
+    return '';
+  }
+  function setProviderBadge() {
+    if (!providerState) return;
+    var id = providerState.activeProvider || providerState.id;
+    var model = providerShortModel(id);
+    providerBadge.textContent = 'via ' + providerLabel(id) + (model ? ' · ' + model : '');
+    providerBadge.style.display = '';
+    if (providerPickerBtn) providerPickerBtn.textContent = providerLabel(id) + (model ? ' · ' + model : '');
+  }
+  function authStatusText(id) {
+    if (!providerState || !providerState.auth) return 'Unknown';
+    if (id === 'codex') {
+      var api = providerState.auth.codex && providerState.auth.codex.apiKey;
+      var oauth = providerState.auth.codex && providerState.auth.codex.oauth;
+      if (api && api.configured) return 'API key ' + api.source;
+      if (oauth && oauth.authenticated) return 'OAuth ' + (oauth.mode || 'ready');
+      return 'Missing login or key';
+    }
+    var a = providerState.auth[id];
+    if (!a || !a.configured) return 'Missing key';
+    return a.source === 'env' ? 'Ready from env' : 'Ready from stored key';
+  }
+  function patchProviderSettings(patch) {
+    return fetch('/api/chat/provider', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    }).then(function (r) { return r.json().catch(function () { return null; }).then(function (data) {
+      if (!r.ok || !data || !data.ok) throw new Error((data && data.reason) || 'Provider update failed');
+      providerState = data;
+      setProviderBadge();
+      renderProviderMenu();
+      newChat();
+      return data;
+    }); });
+  }
+  function loadProviderState() {
+    return fetch('/api/chat/provider', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (info) {
+        if (!info || !info.ok) {
+          providerBadge.style.display = 'none';
+          return null;
+        }
+        providerState = info;
+        setProviderBadge();
+        renderProviderMenu();
+        return info;
+      })
+      .catch(function () { providerBadge.style.display = 'none'; });
+  }
+  function rowButton(id) {
+    var active = providerState && (providerState.activeProvider || providerState.id) === id;
+    return '<button data-provider-pick="' + id + '" ' + (providerState && providerState.runtime && providerState.runtime.providerLockedByCli ? 'disabled ' : '') +
+      'style="width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 6px;padding:8px 9px;border-radius:8px;border:1px solid ' +
+      (active ? 'var(--bw-accent)' : 'var(--bw-line-subtle)') + ';background:' + (active ? 'var(--bw-accent-soft)' : 'var(--bw-bg-2)') +
+      ';color:var(--bw-fg);font:inherit;cursor:pointer;text-align:left;">' +
+      '<span><strong style="display:block;font-size:12.5px;">' + providerLabel(id) + '</strong><span style="display:block;color:var(--bw-fg-subtle);font-size:11px;">' + authStatusText(id) + '</span></span>' +
+      '<span style="font-family:var(--bw-font-mono);font-size:10.5px;color:var(--bw-fg-subtle);">' + (active ? 'active' : 'select') + '</span>' +
+    '</button>';
+  }
+  function renderProviderMenu() {
+    if (!providerState || !providerState.settings) return;
+    var locked = providerState.runtime && providerState.runtime.providerLockedByCli;
+    var env = providerState.env || {};
+    var activeId = providerState.activeProvider || providerState.id;
+    var modelEnv =
+      activeId === 'claude' ? env.BOARDWRIGHT_CLAUDE_MODEL :
+      activeId === 'codex' ? env.BOARDWRIGHT_CODEX_MODEL :
+      activeId === 'nvidia' ? env.BOARDWRIGHT_NVIDIA_MODEL :
+      env.BOARDWRIGHT_OPENCODE_MODEL;
+    var currentModel = providerShortModel(activeId);
+    var opts = (providerState.modelOptions && providerState.modelOptions[activeId]) || [];
+    var optionHtml = opts.map(function (opt) {
+      return '<option value="' + esc(opt.value) + '"' + (opt.value === currentModel ? ' selected' : '') + '>' + esc(opt.label || opt.value) + '</option>';
+    }).join('');
+    providerMenu.innerHTML =
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">' +
+        '<strong style="font-size:12.5px;">Provider</strong>' +
+        '<span style="font-size:11px;color:var(--bw-fg-subtle);">' + (locked ? 'locked by --provider' : 'global default') + '</span>' +
+      '</div>' +
+      rowButton('claude') + rowButton('codex') + rowButton('nvidia') + rowButton('opencode') +
+      '<label style="display:block;margin-top:8px;color:var(--bw-fg-subtle);font-size:11px;">' + providerLabel(activeId) + ' model' + (modelEnv ? ' (env override)' : '') +
+        '<select data-provider-model="' + activeId + '" ' + (modelEnv ? 'disabled ' : '') +
+        'style="margin-top:4px;width:100%;border:1px solid var(--bw-line);border-radius:8px;background:var(--bw-bg-2);color:var(--bw-fg);padding:7px 8px;font:inherit;">' +
+        optionHtml +
+        '</select></label>';
+  }
+  providerMenu.onclick = function (ev) {
+    ev.stopPropagation();
+    var t = ev.target && ev.target.closest ? ev.target.closest('[data-provider-pick]') : null;
+    if (!t) return;
+    var id = t.getAttribute('data-provider-pick');
+    if (!id || (providerState && providerState.runtime && providerState.runtime.providerLockedByCli)) return;
+    patchProviderSettings({ defaultProvider: id }).catch(function (e) { console.warn('[boardwright] provider switch failed:', e); });
+  };
+  providerMenu.onchange = function (ev) {
+    var t = ev.target;
+    if (!t || !t.getAttribute) return;
+    var modelId = t.getAttribute('data-provider-model');
+    if (modelId) {
+      var patch = { providers: {} };
+      patch.providers[modelId] = { model: t.value };
+      patchProviderSettings(patch).catch(function (e) { console.warn('[boardwright] model update failed:', e); });
+    }
+  };
+  document.addEventListener('click', function () { providerMenu.style.display = 'none'; });
+  loadProviderState();
   var actions = el('div', 'display:flex;align-items:center;gap:var(--bw-s-2);');
   var newChatBtn = el('div',
     'cursor:pointer;color:var(--bw-fg-subtle);font-size:12.5px;font-weight:600;' +
@@ -356,6 +474,25 @@ export const CHAT_SHELL_SCRIPT = String.raw`
   );
   footer.appendChild(attachSlot);
   footer.appendChild(inputWrap);
+
+  var providerControl = el('div',
+    'display:flex;align-items:center;justify-content:flex-start;margin-top:8px;padding:0 2px;'
+  );
+  providerPickerBtn = el('button',
+    'border:1px solid var(--bw-line);background:var(--bw-bg-2);color:var(--bw-fg-muted);' +
+    'border-radius:var(--bw-r-md);padding:4px 8px;font:600 11px/1.2 var(--bw-font-mono);' +
+    'cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;',
+    'Provider'
+  );
+  providerPickerBtn.type = 'button';
+  providerPickerBtn.title = 'Switch provider and model';
+  providerPickerBtn.onclick = function (ev) {
+    ev.stopPropagation();
+    providerMenu.style.display = providerMenu.style.display === 'none' ? 'block' : 'none';
+    if (providerMenu.style.display === 'block') loadProviderState();
+  };
+  providerControl.appendChild(providerPickerBtn);
+  footer.appendChild(providerControl);
 
   var hint = el('div',
     'font-size:11px;color:var(--bw-fg-subtle);margin-top:8px;padding:0 2px;' +

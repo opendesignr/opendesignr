@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { startDevServer } from "../server/dev-server.js";
-import { isProviderId, type ProviderId } from "../server/providers/index.js";
+import { resolveProviderId } from "../server/providers/index.js";
 
 export interface ServeOptions {
   port: number;
@@ -15,6 +15,7 @@ export async function runServe(opts: ServeOptions): Promise<void> {
     port: opts.port,
     host: opts.host,
     providerId,
+    providerLockedByCli: !!opts.provider,
   });
 
   console.log(`\u001b[32m\u2713\u001b[0m boardwright serving at ${server.url}`);
@@ -30,15 +31,4 @@ export async function runServe(opts: ServeOptions): Promise<void> {
   };
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
-}
-
-function resolveProviderId(flag?: string): ProviderId {
-  const raw = flag ?? process.env.BOARDWRIGHT_PROVIDER ?? "claude";
-  if (!isProviderId(raw)) {
-    console.error(
-      `\u001b[31m\u2717\u001b[0m unknown provider "${raw}" — expected "claude", "codex", "nvidia", or "opencode"`,
-    );
-    process.exit(1);
-  }
-  return raw;
 }

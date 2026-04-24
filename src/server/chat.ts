@@ -1,5 +1,22 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ChatContext, SelectedElement } from "./chat/types.js";
+import {
+  maskApiKey,
+  readCredentials,
+} from "../auth/credentials.js";
+import { readCodexAuth } from "../auth/codex-auth.js";
+import {
+  PROVIDER_MODEL_OPTIONS,
+  readSettings,
+  updateSettings,
+  type SettingsPatch,
+} from "../settings.js";
+import {
+  isProviderId,
+  selectProvider,
+  type Provider,
+  type ProviderId,
+} from "./providers/index.js";
 import { sanitizeAttachedFiles } from "./chat/prompts.js";
 import {
   appendEvent,
@@ -79,6 +96,7 @@ export async function handleChatRequest(
       ? parsed.attachment
       : null;
   const files = sanitizeAttachedFiles(parsed.files, ctx.cwd);
+  const provider = activeProvider(ctx);
 
   const job = createJob();
   jobs.set(job.id, job);
@@ -97,7 +115,7 @@ export async function handleChatRequest(
 
   // Preflight: if the configured provider isn't authenticated, surface a
   // single error event and end cleanly so the UI can show a clickable hint.
-  const pre = await ctx.provider.preflight();
+  const pre = await provider.preflight();
   if (!pre.ok) {
     appendEvent(job, "error", { message: `${pre.reason} ${pre.howto}`.trim() });
     finishJob(job);
@@ -121,7 +139,7 @@ export async function handleChatRequest(
     attachment,
     files,
     cwd: ctx.cwd,
-    provider: ctx.provider,
+    provider,
     serverUrl: ctx.getServerUrl(),
     history: ctx.history,
   }).catch((err) => {
@@ -210,24 +228,146 @@ export async function handleChatAbortRequest(
   res.end(JSON.stringify({ ok: true }));
 }
 
-export function handleChatProviderRequest(
+export async function handleChatProviderRequest(
   req: IncomingMessage,
   res: ServerResponse,
   ctx: ChatContext,
-): void {
+): Promise<void> {
+  if (req.method === "GET") {
+    sendChatProviderSnapshot(res, ctx);
+    return;
+  }
+
+  if (req.method === "PATCH") {
+    const payload = await readProviderPatch(req);
+    if (payload.defaultProvider !== undefined && !isProviderId(payload.defaultProvider)) {
+      res.statusCode = 400;
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ ok: false, reason: "invalid defaultProvider" }));
+      return;
+    }
+    const settings = updateSettings(payload);
+    if (payload.defaultProvider && !ctx.providerLockedByCli && ctx.setProviderId) {
+      await ctx.setProviderId(settings.defaultProvider);
+    }
+    sendChatProviderSnapshot(res, ctx);
+    return;
+  }
+
   if (req.method !== "GET") {
     res.statusCode = 405;
     res.end("Method Not Allowed");
     return;
   }
+}
+
+async function readProviderPatch(req: IncomingMessage): Promise<SettingsPatch> {
+  let body = "";
+  for await (const chunk of req) {
+    body += typeof chunk === "string" ? chunk : chunk.toString();
+    if (body.length > 50_000) throw new Error("payload too large");
+  }
+  return JSON.parse(body || "{}") as SettingsPatch;
+}
+
+function sendChatProviderSnapshot(res: ServerResponse, ctx: ChatContext): void {
+  const provider = activeProvider(ctx);
+  const settings = readSettings();
   res.statusCode = 200;
   res.setHeader("Content-Type", "application/json");
   res.end(
     JSON.stringify({
-      id: ctx.provider.id,
-      displayName: ctx.provider.displayName,
+      ok: true,
+      id: provider.id,
+      displayName: provider.displayName,
+      activeProvider: provider.id,
+      provider: {
+        id: provider.id,
+        displayName: provider.displayName,
+      },
+      settings,
+      modelOptions: PROVIDER_MODEL_OPTIONS,
+      auth: authSnapshot(),
+      env: envSnapshot(),
+      runtime: {
+        activeProvider: provider.id,
+        providerLockedByCli: !!ctx.providerLockedByCli,
+      },
     }),
   );
+}
+
+function activeProvider(ctx: ChatContext): Provider {
+  const provider = ctx.getProvider ? ctx.getProvider() : ctx.provider;
+  if (!provider) return selectProvider(readSettings().defaultProvider);
+  return provider;
+}
+
+function authSnapshot(): Record<string, unknown> {
+  const creds = readCredentials();
+  const codex = readCodexAuth();
+  return {
+    claude: authEntry({
+      stored: creds.anthropic_api_key,
+      env: process.env.ANTHROPIC_API_KEY,
+      envName: "ANTHROPIC_API_KEY",
+    }),
+    nvidia: authEntry({
+      stored: creds.nvidia_api_key,
+      env: process.env.NVIDIA_API_KEY ?? process.env.NVIDIA_NIM_API_KEY,
+      envName: process.env.NVIDIA_API_KEY ? "NVIDIA_API_KEY" : process.env.NVIDIA_NIM_API_KEY ? "NVIDIA_NIM_API_KEY" : undefined,
+    }),
+    opencode: authEntry({
+      stored: creds.opencode_api_key,
+      env: process.env.BOARDWRIGHT_OPENCODE_API_KEY,
+      envName: "BOARDWRIGHT_OPENCODE_API_KEY",
+    }),
+    codex: {
+      apiKey: authEntry({
+        stored: creds.openai_api_key,
+        env: process.env.OPENAI_API_KEY,
+        envName: "OPENAI_API_KEY",
+      }),
+      oauth: codex,
+    },
+  };
+}
+
+function authEntry(input: {
+  stored?: string;
+  env?: string;
+  envName?: string;
+}): {
+  configured: boolean;
+  source: "env" | "stored" | "none";
+  masked: string | null;
+  envName?: string;
+} {
+  const source = input.env ? "env" : input.stored ? "stored" : "none";
+  const raw = input.env ?? input.stored ?? "";
+  return {
+    configured: source !== "none",
+    source,
+    masked: raw ? maskApiKey(raw) : null,
+    ...(source === "env" && input.envName ? { envName: input.envName } : {}),
+  };
+}
+
+function envSnapshot(): Record<string, boolean> {
+  return {
+    ANTHROPIC_API_KEY: !!process.env.ANTHROPIC_API_KEY,
+    BOARDWRIGHT_CLAUDE_MODEL: !!process.env.BOARDWRIGHT_CLAUDE_MODEL,
+    OPENAI_API_KEY: !!process.env.OPENAI_API_KEY,
+    BOARDWRIGHT_CODEX_USE_API_KEY: !!process.env.BOARDWRIGHT_CODEX_USE_API_KEY,
+    BOARDWRIGHT_CODEX_MODEL: !!process.env.BOARDWRIGHT_CODEX_MODEL,
+    NVIDIA_API_KEY: !!process.env.NVIDIA_API_KEY,
+    NVIDIA_NIM_API_KEY: !!process.env.NVIDIA_NIM_API_KEY,
+    BOARDWRIGHT_NVIDIA_MODEL: !!process.env.BOARDWRIGHT_NVIDIA_MODEL,
+    BOARDWRIGHT_NVIDIA_BASE_URL: !!process.env.BOARDWRIGHT_NVIDIA_BASE_URL,
+    BOARDWRIGHT_OPENCODE_API_KEY: !!process.env.BOARDWRIGHT_OPENCODE_API_KEY,
+    BOARDWRIGHT_OPENCODE_MODEL: !!process.env.BOARDWRIGHT_OPENCODE_MODEL,
+    BOARDWRIGHT_OPENCODE_BASE_URL: !!process.env.BOARDWRIGHT_OPENCODE_BASE_URL,
+  };
 }
 
 export async function handleChatAttachRequest(

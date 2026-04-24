@@ -8,20 +8,38 @@ import {
 import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, resolve } from "node:path";
+import {
+  clearAnthropicKey,
+  clearNvidiaKey,
+  clearOpenaiKey,
+  clearOpencodeKey,
+  CREDENTIALS_FILE,
+  maskApiKey,
+  readCredentials,
+  writeCredentials,
+} from "../auth/credentials.js";
+import { readCodexAuth, spawnCodexLogin, spawnCodexLogout } from "../auth/codex-auth.js";
 import { loadConfig } from "../config.js";
 import { startDevServer, type DevServer } from "./dev-server.js";
 import { methodNotAllowed, readJsonBody, sendJson } from "./http.js";
 import {
+  readSettings,
+  SETTINGS_FILE,
+  updateSettings,
+  type SettingsPatch,
+} from "../settings.js";
+import {
   isBoardwrightProject,
   linkWorkspaceProject,
   readWorkspaceRegistry,
+  WORKSPACE_REGISTRY,
   resolveWorkspaceProject,
   unlinkWorkspaceProject,
   updateWorkspaceProject,
   type WorkspaceProject,
 } from "../workspace.js";
 import { createManagedProject } from "../commands/projects.js";
-import { resolveProviderId, type ProviderId } from "./providers/index.js";
+import { resolveProviderId, selectProvider, type ProviderId } from "./providers/index.js";
 
 export interface HubServer {
   url: string;
@@ -33,11 +51,21 @@ export async function startHubServer(options: {
   host: string;
   provider?: string;
 }): Promise<HubServer> {
-  const providerId = resolveProviderId(options.provider);
+  let providerId = resolveProviderId(options.provider);
+  const providerLockedByCli = !!options.provider;
   const app = connect();
   const childServers = new Map<string, DevServer>();
   let boundPort = options.port;
   const hubUrl = () => `http://${options.host}:${boundPort}`;
+  const getProviderId = () => providerId;
+  const setProviderId = async (next: ProviderId) => {
+    if (providerLockedByCli || next === providerId) return;
+    providerId = next;
+    for (const child of childServers.values()) {
+      await child.close();
+    }
+    childServers.clear();
+  };
 
   app.use("/api/projects", async (req, res) => {
     try {
@@ -48,9 +76,29 @@ export async function startHubServer(options: {
         return;
       }
       await handleProjectsApi(req, res, {
-        providerId,
+        getProviderId,
+        providerLockedByCli,
         hubUrl,
         childServers,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      sendJson(res, 500, { ok: false, reason: msg });
+    }
+  });
+
+  app.use("/api/settings", async (req, res) => {
+    try {
+      setCorsHeaders(res);
+      if (req.method === "OPTIONS") {
+        res.statusCode = 204;
+        res.end();
+        return;
+      }
+      await handleSettingsApi(req, res, {
+        getProviderId,
+        setProviderId,
+        providerLockedByCli,
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -61,7 +109,8 @@ export async function startHubServer(options: {
   app.use("/_bw/projects", async (req, res) => {
     try {
       await handleProjectProxy(req, res, {
-        providerId,
+        getProviderId,
+        providerLockedByCli,
         hubUrl,
         childServers,
       });
@@ -106,7 +155,8 @@ async function handleProjectProxy(
   req: IncomingMessage,
   res: ServerResponse,
   ctx: {
-    providerId: ProviderId;
+    getProviderId: () => ProviderId;
+    providerLockedByCli: boolean;
     hubUrl: () => string;
     childServers: Map<string, DevServer>;
   },
@@ -236,7 +286,8 @@ async function handleProjectsApi(
   req: IncomingMessage,
   res: ServerResponse,
   ctx: {
-    providerId: ProviderId;
+    getProviderId: () => ProviderId;
+    providerLockedByCli: boolean;
     hubUrl: () => string;
     childServers: Map<string, DevServer>;
   },
@@ -263,7 +314,11 @@ async function handleProjectsApi(
       sendJson(res, 400, { ok: false, reason: "missing name" });
       return;
     }
-    const project = await createManagedProject(payload.name, !!payload.skipSkills);
+    const skipSkills =
+      typeof payload.skipSkills === "boolean"
+        ? payload.skipSkills
+        : readSettings().home.skipSkillsByDefault;
+    const project = await createManagedProject(payload.name, skipSkills);
     sendJson(res, 200, { ok: true, project: await projectForApi(project) });
     return;
   }
@@ -350,6 +405,213 @@ async function handleProjectsApi(
   methodNotAllowed(res, true);
 }
 
+async function handleSettingsApi(
+  req: IncomingMessage,
+  res: ServerResponse,
+  ctx: {
+    getProviderId: () => ProviderId;
+    setProviderId: (id: ProviderId) => Promise<void>;
+    providerLockedByCli: boolean;
+  },
+): Promise<void> {
+  const path = (req.url ?? "/").split("?")[0] ?? "/";
+  if (req.method === "GET" && (path === "/" || path === "")) {
+    sendJson(res, 200, {
+      ok: true,
+      settings: readSettings(),
+      auth: authSnapshot(),
+      paths: {
+        settings: SETTINGS_FILE,
+        credentials: CREDENTIALS_FILE,
+        workspace: WORKSPACE_REGISTRY,
+      },
+      runtime: {
+        activeProvider: ctx.getProviderId(),
+        providerLockedByCli: ctx.providerLockedByCli,
+      },
+      env: envSnapshot(),
+    });
+    return;
+  }
+
+  if (req.method === "PATCH" && (path === "/" || path === "")) {
+    const payload = await readJsonBody<SettingsPatch>(req);
+    if (payload.defaultProvider !== undefined && !isProviderId(payload.defaultProvider)) {
+      sendJson(res, 400, { ok: false, reason: "invalid defaultProvider" });
+      return;
+    }
+    const settings = updateSettings(payload);
+    await ctx.setProviderId(settings.defaultProvider);
+    sendJson(res, 200, {
+      ok: true,
+      settings,
+      runtime: {
+        activeProvider: ctx.getProviderId(),
+        providerLockedByCli: ctx.providerLockedByCli,
+      },
+    });
+    return;
+  }
+
+  if (req.method === "POST" && path === "/auth/key") {
+    const payload = await readJsonBody<{ provider?: string; key?: string }>(req);
+    if (!payload.provider || !payload.key) {
+      sendJson(res, 400, { ok: false, reason: "provider and key required" });
+      return;
+    }
+    const provider = payload.provider;
+    const key = payload.key.trim();
+    if (!key) {
+      sendJson(res, 400, { ok: false, reason: "key required" });
+      return;
+    }
+    if (provider === "claude") {
+      if (!key.startsWith("sk-ant-")) {
+        sendJson(res, 400, { ok: false, reason: "Anthropic key must start with sk-ant-" });
+        return;
+      }
+      writeCredentials({ anthropic_api_key: key });
+    } else if (provider === "nvidia") {
+      if (!key.startsWith("nvapi-")) {
+        sendJson(res, 400, { ok: false, reason: "NVIDIA key must start with nvapi-" });
+        return;
+      }
+      writeCredentials({ nvidia_api_key: key });
+    } else if (provider === "opencode") {
+      writeCredentials({ opencode_api_key: key });
+    } else if (provider === "codex") {
+      writeCredentials({ openai_api_key: key });
+      updateSettings({ providers: { codex: { useApiKey: true } } });
+    } else {
+      sendJson(res, 400, { ok: false, reason: "invalid provider" });
+      return;
+    }
+    sendJson(res, 200, { ok: true, auth: authSnapshot(), settings: readSettings() });
+    return;
+  }
+
+  if (req.method === "DELETE" && path === "/auth/key") {
+    const payload = await readJsonBody<{ provider?: string }>(req);
+    if (payload.provider === "claude") clearAnthropicKey();
+    else if (payload.provider === "nvidia") clearNvidiaKey();
+    else if (payload.provider === "opencode") clearOpencodeKey();
+    else if (payload.provider === "codex") {
+      clearOpenaiKey();
+      updateSettings({ providers: { codex: { useApiKey: false } } });
+    } else {
+      sendJson(res, 400, { ok: false, reason: "invalid provider" });
+      return;
+    }
+    sendJson(res, 200, { ok: true, auth: authSnapshot(), settings: readSettings() });
+    return;
+  }
+
+  if (req.method === "POST" && path === "/auth/codex-login") {
+    const code = await spawnCodexLogin();
+    sendJson(res, code === 0 ? 200 : 500, {
+      ok: code === 0,
+      auth: authSnapshot(),
+      reason: code === 0 ? undefined : `codex login exited with code ${code}`,
+    });
+    return;
+  }
+
+  if (req.method === "POST" && path === "/auth/codex-logout") {
+    clearOpenaiKey();
+    updateSettings({ providers: { codex: { useApiKey: false } } });
+    const code = await spawnCodexLogout();
+    sendJson(res, code === 0 ? 200 : 500, {
+      ok: code === 0,
+      auth: authSnapshot(),
+      settings: readSettings(),
+      reason: code === 0 ? undefined : `codex logout exited with code ${code}`,
+    });
+    return;
+  }
+
+  if (req.method === "POST" && path === "/provider-check") {
+    const payload = await readJsonBody<{ provider?: string }>(req);
+    const providerId = isProviderId(payload.provider) ? payload.provider : ctx.getProviderId();
+    const provider = selectProvider(providerId);
+    const preflight = await provider.preflight();
+    sendJson(res, 200, { ok: true, provider: providerId, preflight });
+    return;
+  }
+
+  methodNotAllowed(res, true);
+}
+
+function authSnapshot(): Record<string, unknown> {
+  const creds = readCredentials();
+  const codex = readCodexAuth();
+  return {
+    claude: authEntry({
+      stored: creds.anthropic_api_key,
+      env: process.env.ANTHROPIC_API_KEY,
+      envName: "ANTHROPIC_API_KEY",
+    }),
+    nvidia: authEntry({
+      stored: creds.nvidia_api_key,
+      env: process.env.NVIDIA_API_KEY ?? process.env.NVIDIA_NIM_API_KEY,
+      envName: process.env.NVIDIA_API_KEY ? "NVIDIA_API_KEY" : process.env.NVIDIA_NIM_API_KEY ? "NVIDIA_NIM_API_KEY" : undefined,
+    }),
+    opencode: authEntry({
+      stored: creds.opencode_api_key,
+      env: process.env.BOARDWRIGHT_OPENCODE_API_KEY,
+      envName: "BOARDWRIGHT_OPENCODE_API_KEY",
+    }),
+    codex: {
+      apiKey: authEntry({
+        stored: creds.openai_api_key,
+        env: process.env.OPENAI_API_KEY,
+        envName: "OPENAI_API_KEY",
+      }),
+      oauth: codex,
+    },
+  };
+}
+
+function authEntry(input: {
+  stored?: string;
+  env?: string;
+  envName?: string;
+}): {
+  configured: boolean;
+  source: "env" | "stored" | "none";
+  masked: string | null;
+  envName?: string;
+} {
+  const source = input.env ? "env" : input.stored ? "stored" : "none";
+  const raw = input.env ?? input.stored ?? "";
+  return {
+    configured: source !== "none",
+    source,
+    masked: raw ? maskApiKey(raw) : null,
+    ...(source === "env" && input.envName ? { envName: input.envName } : {}),
+  };
+}
+
+function envSnapshot(): Record<string, boolean> {
+  return {
+    ANTHROPIC_API_KEY: !!process.env.ANTHROPIC_API_KEY,
+    BOARDWRIGHT_CLAUDE_MODEL: !!process.env.BOARDWRIGHT_CLAUDE_MODEL,
+    OPENAI_API_KEY: !!process.env.OPENAI_API_KEY,
+    BOARDWRIGHT_CODEX_USE_API_KEY: !!process.env.BOARDWRIGHT_CODEX_USE_API_KEY,
+    BOARDWRIGHT_CODEX_MODEL: !!process.env.BOARDWRIGHT_CODEX_MODEL,
+    NVIDIA_API_KEY: !!process.env.NVIDIA_API_KEY,
+    NVIDIA_NIM_API_KEY: !!process.env.NVIDIA_NIM_API_KEY,
+    BOARDWRIGHT_NVIDIA_MODEL: !!process.env.BOARDWRIGHT_NVIDIA_MODEL,
+    BOARDWRIGHT_NVIDIA_BASE_URL: !!process.env.BOARDWRIGHT_NVIDIA_BASE_URL,
+    BOARDWRIGHT_OPENCODE_API_KEY: !!process.env.BOARDWRIGHT_OPENCODE_API_KEY,
+    BOARDWRIGHT_OPENCODE_MODEL: !!process.env.BOARDWRIGHT_OPENCODE_MODEL,
+    BOARDWRIGHT_OPENCODE_BASE_URL: !!process.env.BOARDWRIGHT_OPENCODE_BASE_URL,
+  };
+}
+
+function isProviderId(value: unknown): value is ProviderId {
+  return value === "claude" || value === "codex" || value === "nvidia" || value === "opencode";
+}
+
 async function browseDirectories(inputPath: string): Promise<{
   path: string;
   parent: string | null;
@@ -394,7 +656,8 @@ function resolvePathForBrowse(inputPath: string): string {
 async function ensureProjectServer(
   project: WorkspaceProject,
   ctx: {
-    providerId: ProviderId;
+    getProviderId: () => ProviderId;
+    providerLockedByCli: boolean;
     hubUrl: () => string;
     childServers: Map<string, DevServer>;
   },
@@ -405,7 +668,8 @@ async function ensureProjectServer(
     cwd: project.path,
     port: 0,
     host: "localhost",
-    providerId: ctx.providerId,
+    providerId: ctx.getProviderId(),
+    providerLockedByCli: ctx.providerLockedByCli,
     projectName: project.name,
     hubUrl: ctx.hubUrl(),
   });
@@ -552,6 +816,7 @@ function renderHubHtml(): string {
       .modal input { width: 100%; margin-bottom: 12px; }
       .modal-actions { display: flex; gap: 10px; justify-content: flex-end; }
       #error { margin: 0 0 14px; color: #a12616; font-size: 13px; min-height: 18px; }
+      #settings-error { margin: 0; color: #a12616; font-size: 13px; min-height: 18px; }
       .browser { display: none; border: 1px solid var(--line); border-radius: 16px; padding: 10px; margin: 0 0 12px; max-height: 280px; overflow: auto; background: rgba(255,255,255,0.44); }
       .browser.is-visible { display: block; }
       .browser-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
@@ -666,11 +931,26 @@ function renderHubHtml(): string {
       }
       .picker-row strong { display: block; font-size: 14px; }
       .picker-row span { display: block; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; margin-top: 2px; }
+      .settings-modal { width: min(840px, calc(100vw - 36px)); }
+      .settings-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin-bottom: 16px; }
+      .settings-head p { margin: 4px 0 0; }
+      .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 14px 0; }
+      .settings-card { border: 1px solid var(--line); border-radius: 16px; padding: 14px; background: rgba(255,255,255,0.5); }
+      .settings-card h4 { margin: 0 0 8px; font-size: 15px; letter-spacing: -0.02em; }
+      .settings-card label, .settings-row label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; margin-top: 10px; }
+      .settings-card input, .settings-card select, .settings-row input, .settings-row select { width: 100%; padding: 9px 10px; border-radius: 10px; font-size: 13px; }
+      .settings-card input[type="checkbox"], .settings-row input[type="checkbox"] { width: auto; }
+      .settings-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+      .settings-actions button { border-radius: 10px; padding: 8px 10px; font-size: 12px; }
+      .status-line { color: var(--muted); font-size: 12px; min-height: 18px; }
+      .settings-row { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 14px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+      .path-list { color: var(--muted); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
       @media (max-width: 760px) {
         main { width: min(100vw - 28px, 1180px); padding-top: 26px; }
         header { display: block; }
         .actions { justify-content: flex-start; margin-top: 22px; }
         .toolbar { grid-template-columns: 1fr; }
+        .settings-grid, .settings-row { grid-template-columns: 1fr; }
       }
     </style>
   </head>
@@ -685,6 +965,7 @@ function renderHubHtml(): string {
         <div class="actions">
           <button class="primary" id="new-project">New project</button>
           <button class="ghost" id="link-project">Link existing</button>
+          <button class="ghost" id="settings-open" title="Settings">Settings</button>
         </div>
       </header>
       <div class="toolbar">
@@ -722,6 +1003,50 @@ function renderHubHtml(): string {
           <button id="modal-submit" class="primary" type="button">Create</button>
         </div>
       </form>
+    </dialog>
+
+    <dialog id="settings-modal" class="settings-modal">
+      <div class="modal">
+        <div class="settings-head">
+          <div>
+            <h3>Settings</h3>
+            <p>Manage chat providers, credentials, and Home preferences.</p>
+          </div>
+          <button id="settings-close" type="button">Close</button>
+        </div>
+        <div id="settings-error"></div>
+        <label>Default provider
+          <select id="settings-default-provider">
+            <option value="claude">Claude</option>
+            <option value="codex">Codex</option>
+            <option value="nvidia">NVIDIA NIM</option>
+            <option value="opencode">OpenCode Go</option>
+          </select>
+        </label>
+        <div class="settings-grid" id="provider-settings"></div>
+        <div class="settings-row">
+          <label>Theme
+            <select id="settings-theme">
+              <option value="system">System</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
+          <label><span><input id="settings-show-archived" type="checkbox" /> Show archived by default</span></label>
+          <label><span><input id="settings-preview-autoload" type="checkbox" /> Load project previews automatically</span></label>
+          <label><span><input id="settings-skip-skills" type="checkbox" /> Skip skills for new projects</span></label>
+        </div>
+        <div class="settings-row">
+          <div>
+            <h4>Storage</h4>
+            <div class="path-list" id="settings-paths"></div>
+          </div>
+          <div>
+            <h4>Runtime</h4>
+            <div class="path-list" id="settings-runtime"></div>
+          </div>
+        </div>
+      </div>
     </dialog>
 
     <dialog id="project-picker">
@@ -765,6 +1090,17 @@ function renderHubHtml(): string {
       var picker = document.getElementById("project-picker");
       var pickerSearch = document.getElementById("picker-search");
       var pickerList = document.getElementById("picker-list");
+      var settingsModal = document.getElementById("settings-modal");
+      var settingsError = document.getElementById("settings-error");
+      var providerSettings = document.getElementById("provider-settings");
+      var settingsDefaultProvider = document.getElementById("settings-default-provider");
+      var settingsTheme = document.getElementById("settings-theme");
+      var settingsShowArchived = document.getElementById("settings-show-archived");
+      var settingsPreviewAutoload = document.getElementById("settings-preview-autoload");
+      var settingsSkipSkills = document.getElementById("settings-skip-skills");
+      var settingsPaths = document.getElementById("settings-paths");
+      var settingsRuntime = document.getElementById("settings-runtime");
+      var settingsState = null;
       var WORKSPACE_STATE_KEY = "boardwright:home:workspace:v1";
       var restoreAfterLoad = true;
 
@@ -779,7 +1115,17 @@ function renderHubHtml(): string {
         if (!data || !data.ok) throw new Error((data && (data.reason || data.error)) || "HTTP " + res.status);
         return data;
       }
+      async function settingsApi(path, init) {
+        var res = await fetch("/api/settings" + path, init);
+        var data = await res.json().catch(function(){ return null; });
+        if (!data || !data.ok) throw new Error((data && (data.reason || data.error)) || "HTTP " + res.status);
+        return data;
+      }
       async function load() {
+        try {
+          settingsState = await settingsApi("/");
+          applySettingsToUi();
+        } catch (_) {}
         var data = await api("/");
         projects = data.projects || [];
         reconcileWorkspaceTabs();
@@ -926,6 +1272,96 @@ function renderHubHtml(): string {
         picker.showModal();
         setTimeout(function(){ pickerSearch.focus(); }, 30);
       }
+      async function loadSettings() {
+        settingsState = await settingsApi("/");
+        applySettingsToUi();
+        renderSettings();
+      }
+      function providerLabel(id) {
+        return id === "claude" ? "Claude" : id === "codex" ? "Codex" : id === "nvidia" ? "NVIDIA NIM" : "OpenCode Go";
+      }
+      function authText(id) {
+        if (!settingsState || !settingsState.auth) return "Unknown";
+        if (id === "codex") {
+          var apiKey = settingsState.auth.codex && settingsState.auth.codex.apiKey;
+          var oauth = settingsState.auth.codex && settingsState.auth.codex.oauth;
+          if (apiKey && apiKey.configured) return "API key " + apiKey.source + " " + (apiKey.masked || "");
+          if (oauth && oauth.authenticated) return "OAuth " + (oauth.mode || "authenticated");
+          return "Not connected";
+        }
+        var a = settingsState.auth[id];
+        if (!a || !a.configured) return "Not connected";
+        return a.source + " " + (a.masked || "") + (a.envName ? " (" + a.envName + ")" : "");
+      }
+      function applySettingsToUi() {
+        var s = settingsState && settingsState.settings;
+        if (!s) return;
+        showArchived = !!s.home.showArchived;
+        document.getElementById("show-archived").textContent = showArchived ? "Hide archived" : "Show archived";
+      }
+      function renderSettings() {
+        var s = settingsState && settingsState.settings;
+        if (!s) return;
+        settingsDefaultProvider.value = s.defaultProvider;
+        settingsTheme.value = s.home.theme;
+        settingsShowArchived.checked = !!s.home.showArchived;
+        settingsPreviewAutoload.checked = !!s.home.previewAutoload;
+        settingsSkipSkills.checked = !!s.home.skipSkillsByDefault;
+        var locked = settingsState.runtime && settingsState.runtime.providerLockedByCli;
+        settingsDefaultProvider.disabled = !!locked;
+        var env = settingsState.env || {};
+        providerSettings.innerHTML = ["claude", "codex", "nvidia", "opencode"].map(function(id) {
+          var cfg = s.providers[id] || {};
+          var extra = "";
+          if (id === "nvidia" || id === "opencode") {
+            var modelEnv = id === "nvidia" ? env.BOARDWRIGHT_NVIDIA_MODEL : env.BOARDWRIGHT_OPENCODE_MODEL;
+            var baseEnv = id === "nvidia" ? env.BOARDWRIGHT_NVIDIA_BASE_URL : env.BOARDWRIGHT_OPENCODE_BASE_URL;
+            extra =
+              '<label>Model' + (modelEnv ? ' (env override active)' : '') + '<input data-setting-model="' + id + '" value="' + esc(cfg.model || "") + '"' + (modelEnv ? ' disabled' : '') + ' /></label>' +
+              '<label>Base URL' + (baseEnv ? ' (env override active)' : '') + '<input data-setting-base-url="' + id + '" value="' + esc(cfg.baseUrl || "") + '"' + (baseEnv ? ' disabled' : '') + ' /></label>';
+          }
+          if (id === "codex") {
+            extra =
+              '<label><span><input data-codex-api-key-mode type="checkbox" ' + (s.providers.codex.useApiKey ? 'checked' : '') + ' /> Use API-key mode</span></label>' +
+              '<div class="settings-actions"><button data-codex-login type="button">OAuth login</button><button data-codex-logout type="button">Logout</button></div>';
+          }
+          return '<div class="settings-card">' +
+            '<h4>' + providerLabel(id) + '</h4>' +
+            '<div class="status-line">' + esc(authText(id)) + '</div>' +
+            '<label>API key<input data-key-input="' + id + '" type="password" placeholder="Overwrite stored key" autocomplete="off" /></label>' +
+            extra +
+            '<div class="settings-actions">' +
+              '<button data-save-key="' + id + '" type="button">Save key</button>' +
+              '<button data-remove-key="' + id + '" type="button">Remove key</button>' +
+              '<button data-check-provider="' + id + '" type="button">Check</button>' +
+            '</div>' +
+          '</div>';
+        }).join("");
+        settingsPaths.innerHTML =
+          "settings: " + esc(settingsState.paths.settings) + "<br />" +
+          "credentials: " + esc(settingsState.paths.credentials) + "<br />" +
+          "workspace: " + esc(settingsState.paths.workspace);
+        settingsRuntime.innerHTML =
+          "active provider: " + esc(settingsState.runtime.activeProvider) + "<br />" +
+          "provider source: " + (locked ? "CLI override" : "settings");
+      }
+      async function patchSettings(patch) {
+        var data = await settingsApi("/", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        });
+        settingsState.settings = data.settings;
+        settingsState.runtime = data.runtime;
+        applySettingsToUi();
+        renderSettings();
+        render();
+      }
+      async function openSettings() {
+        settingsError.textContent = "";
+        await loadSettings();
+        settingsModal.showModal();
+      }
       function forwardShortcutToActiveFrame(ev) {
         if (!document.body.classList.contains("workspace-open")) return;
         if (!activeProjectId) return;
@@ -976,7 +1412,8 @@ function renderHubHtml(): string {
             '</div>' +
           '</article>';
         }).join("");
-        hydratePreviews();
+        var autoload = !settingsState || !settingsState.settings || settingsState.settings.home.previewAutoload !== false;
+        if (autoload) hydratePreviews();
       }
       async function hydratePreviews() {
         var nodes = document.querySelectorAll("[data-preview]");
@@ -1060,6 +1497,23 @@ function renderHubHtml(): string {
       }
       document.getElementById("new-project").onclick = function(){ openModal("create"); };
       document.getElementById("link-project").onclick = function(){ openModal("link"); };
+      document.getElementById("settings-open").onclick = function(){ openSettings().catch(function(e){ alert(e.message || String(e)); }); };
+      document.getElementById("settings-close").onclick = function(){ settingsModal.close(); };
+      settingsDefaultProvider.onchange = function(){
+        patchSettings({ defaultProvider: settingsDefaultProvider.value }).catch(function(e){ settingsError.textContent = e.message || String(e); });
+      };
+      settingsTheme.onchange = function(){
+        patchSettings({ home: { theme: settingsTheme.value } }).catch(function(e){ settingsError.textContent = e.message || String(e); });
+      };
+      settingsShowArchived.onchange = function(){
+        patchSettings({ home: { showArchived: settingsShowArchived.checked } }).catch(function(e){ settingsError.textContent = e.message || String(e); });
+      };
+      settingsPreviewAutoload.onchange = function(){
+        patchSettings({ home: { previewAutoload: settingsPreviewAutoload.checked } }).catch(function(e){ settingsError.textContent = e.message || String(e); });
+      };
+      settingsSkipSkills.onchange = function(){
+        patchSettings({ home: { skipSkillsByDefault: settingsSkipSkills.checked } }).catch(function(e){ settingsError.textContent = e.message || String(e); });
+      };
       document.getElementById("workspace-home").onclick = function(){ setWorkspaceOpen(false); };
       document.getElementById("workspace-add").onclick = openPicker;
       document.getElementById("picker-cancel").onclick = function(){ picker.close(); };
@@ -1099,6 +1553,55 @@ function renderHubHtml(): string {
           setModalBusy(false);
         }
       };
+      providerSettings.addEventListener("change", async function(ev) {
+        var t = ev.target;
+        if (!t || !t.getAttribute) return;
+        var modelId = t.getAttribute("data-setting-model");
+        var baseId = t.getAttribute("data-setting-base-url");
+        if (t.getAttribute("data-codex-api-key-mode") !== null) {
+          await patchSettings({ providers: { codex: { useApiKey: !!t.checked } } }).catch(function(e){ settingsError.textContent = e.message || String(e); });
+        } else if (modelId) {
+          var p = { providers: {} };
+          p.providers[modelId] = { model: t.value };
+          await patchSettings(p).catch(function(e){ settingsError.textContent = e.message || String(e); });
+        } else if (baseId) {
+          var b = { providers: {} };
+          b.providers[baseId] = { baseUrl: t.value };
+          await patchSettings(b).catch(function(e){ settingsError.textContent = e.message || String(e); });
+        }
+      });
+      providerSettings.addEventListener("click", async function(ev) {
+        var t = ev.target && ev.target.closest ? ev.target.closest("[data-save-key],[data-remove-key],[data-check-provider],[data-codex-login],[data-codex-logout]") : ev.target;
+        if (!t || !t.getAttribute) return;
+        settingsError.textContent = "";
+        var saveId = t.getAttribute("data-save-key");
+        var removeId = t.getAttribute("data-remove-key");
+        var checkId = t.getAttribute("data-check-provider");
+        try {
+          if (saveId) {
+            var input = providerSettings.querySelector('[data-key-input="' + saveId + '"]');
+            var key = input && input.value ? input.value.trim() : "";
+            if (!key) throw new Error("Enter a key first.");
+            await settingsApi("/auth/key", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider: saveId, key: key }) });
+            if (input) input.value = "";
+            await loadSettings();
+          } else if (removeId) {
+            await settingsApi("/auth/key", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider: removeId }) });
+            await loadSettings();
+          } else if (checkId) {
+            var result = await settingsApi("/provider-check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider: checkId }) });
+            settingsError.textContent = result.preflight && result.preflight.ok ? providerLabel(checkId) + " ready." : ((result.preflight && (result.preflight.reason + " " + result.preflight.howto)) || "Provider check failed.");
+          } else if (t.getAttribute("data-codex-login") !== null) {
+            await settingsApi("/auth/codex-login", { method: "POST" });
+            await loadSettings();
+          } else if (t.getAttribute("data-codex-logout") !== null) {
+            await settingsApi("/auth/codex-logout", { method: "POST" });
+            await loadSettings();
+          }
+        } catch (e) {
+          settingsError.textContent = e && e.message ? e.message : String(e);
+        }
+      });
       document.addEventListener("click", async function(ev) {
         var t = ev.target && ev.target.closest ? ev.target.closest("[data-open],[data-rename],[data-archive],[data-unlink],[data-browse-path],[data-select-path],[data-workspace-tab],[data-close-tab],[data-picker-open]") : ev.target;
         if (!t || !t.getAttribute) return;

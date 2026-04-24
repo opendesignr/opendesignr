@@ -46,6 +46,7 @@ import { installImportExportRoutes } from "./routes/import-export.js";
 import { installHistoryRoutes } from "./routes/history.js";
 import { createHistoryStore } from "./history/store.js";
 import { RELOAD_SCRIPT } from "./reload-script.js";
+import { readSettings } from "../settings.js";
 
 interface SseClient {
   id: number;
@@ -68,12 +69,14 @@ export async function startDevServer(options: {
   port: number;
   host: string;
   providerId?: ProviderId;
+  providerLockedByCli?: boolean;
   projectName?: string;
   hubUrl?: string;
 }): Promise<DevServer> {
   const { cwd, port, host } = options;
-  const providerId: ProviderId = options.providerId ?? "claude";
-  const provider = selectProvider(providerId);
+  let providerId: ProviderId = options.providerId ?? readSettings().defaultProvider;
+  let provider = selectProvider(providerId);
+  const providerLockedByCli = !!options.providerLockedByCli;
   // Note: cfg is re-loaded per-request (not cached) so edits to
   // boardwright.config.js are picked up live. Touch once here to validate
   // the config exists before we start listening.
@@ -93,7 +96,8 @@ export async function startDevServer(options: {
   // Codex reads project guidance from AGENTS.md (root). Generate it from
   // MAIN_SYSTEM_APPEND + the canvas's installed SKILL.md files so the same
   // skills surface to both backends.
-  if (providerId === "codex") {
+  async function ensureCodexProjectGuidance(id: ProviderId): Promise<void> {
+    if (id !== "codex") return;
     try {
       await ensureAgentsMd(cwd);
     } catch (err) {
@@ -103,6 +107,15 @@ export async function startDevServer(options: {
       );
     }
   }
+  await ensureCodexProjectGuidance(providerId);
+  async function setProviderId(next: ProviderId): Promise<void> {
+    if (providerLockedByCli || next === providerId) return;
+    await ensureCodexProjectGuidance(next);
+    providerId = next;
+    provider = selectProvider(providerId);
+    console.log(`[dev-server] provider=${provider.displayName} (${provider.id})`);
+  }
+  const getProvider = () => provider;
   console.log(`[dev-server] provider=${provider.displayName} (${provider.id})`);
 
   const historyStore = await createHistoryStore(cwd);
@@ -245,19 +258,33 @@ export async function startDevServer(options: {
   });
   const getServerUrl = (): string => `http://${host}:${boundPort}`;
 
-  app.use("/api/chat/provider", (req, res) => {
+  app.use("/api/chat/provider", async (req, res) => {
     try {
-      handleChatProviderRequest(req, res, { cwd, provider, getServerUrl });
+      await handleChatProviderRequest(req, res, {
+        cwd,
+        getProvider,
+        setProviderId,
+        providerLockedByCli,
+        getServerUrl,
+      });
     } catch (err) {
       console.warn("[api/chat/provider] handler threw:", err);
-      try { res.end(); } catch { /* ignore */ }
+      try {
+        if (!res.headersSent) {
+          res.statusCode = 500;
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify({ ok: false, reason: err instanceof Error ? err.message : String(err) }));
+        } else {
+          res.end();
+        }
+      } catch { /* ignore */ }
     }
   });
 
   app.use("/api/chat", async (req, res) => {
     console.log(`[api/chat] ${req.method} received`);
     try {
-      await handleChatRequest(req, res, { cwd, provider, getServerUrl, history: historyStore });
+      await handleChatRequest(req, res, { cwd, getProvider, getServerUrl, history: historyStore });
     } catch (err) {
       console.warn("[api/chat] handler threw:", err);
       try { res.end(); } catch { /* ignore */ }

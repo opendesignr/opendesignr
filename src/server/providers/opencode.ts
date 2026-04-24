@@ -11,6 +11,7 @@ import type {
 } from "openai/resources/chat/completions";
 
 import { resolveOpencodeApiKey } from "../../auth/credentials.js";
+import { resolveOpencodeProviderConfig } from "../../settings.js";
 import {
   adaptBwTools,
   buildFsTools,
@@ -31,14 +32,8 @@ import {
 //
 // OpenCode Go exposes an OpenAI-compatible chat-completions endpoint. We
 // speak it directly with the raw openai client (same pattern as nvidia.ts).
-// The model defaults to kimi-k2.6; override via BOARDWRIGHT_OPENCODE_MODEL.
+// The model defaults to kimi-k2.6; override via settings or BOARDWRIGHT_OPENCODE_MODEL.
 // ---------------------------------------------------------------------------
-
-const BASE_URL =
-  process.env.BOARDWRIGHT_OPENCODE_BASE_URL ??
-  "https://opencode.ai/zen/go/v1";
-const DEFAULT_MODEL =
-  process.env.BOARDWRIGHT_OPENCODE_MODEL ?? "kimi-k2.6";
 const REQUEST_TIMEOUT_MS = 10 * 60_000;
 const MAX_TURNS = 30;
 
@@ -194,9 +189,10 @@ function makeRun(input: ProviderTurnInput): ProviderRun {
       return;
     }
 
+    const providerConfig = resolveOpencodeProviderConfig();
     const client = new OpenAI({
       apiKey,
-      baseURL: BASE_URL,
+      baseURL: providerConfig.baseUrl,
       timeout: REQUEST_TIMEOUT_MS,
     });
 
@@ -238,7 +234,7 @@ function makeRun(input: ProviderTurnInput): ProviderRun {
 
         const stream = await client.chat.completions.create(
           {
-            model: DEFAULT_MODEL,
+            model: providerConfig.model,
             messages,
             tools: toolSpecs,
             tool_choice: "auto",

@@ -5,6 +5,7 @@ import { isAbsolute, resolve as resolvePath } from "node:path";
 import { z } from "zod";
 import type { HistoryStore } from "../history/store.js";
 import { resolveApiKey } from "../../auth/credentials.js";
+import { resolveClaudeProviderConfig } from "../../settings.js";
 import {
   toolGetCurrentSelection,
   toolPatchSelectedStyle,
@@ -532,6 +533,7 @@ const brainstormContinueHook: HookCallback = async (input) => {
 
 function makeRun(input: ProviderTurnInput): ProviderRun {
   const startedAt = Date.now();
+  const providerConfig = resolveClaudeProviderConfig();
   let aborted = false;
   let interruptHandle: { interrupt: () => Promise<void> | void } | null = null;
 
@@ -583,7 +585,7 @@ function makeRun(input: ProviderTurnInput): ProviderRun {
           },
           settingSources: ["project"],
           permissionMode: "bypassPermissions",
-          model: "claude-sonnet-4-6",
+          model: providerConfig.model,
           maxTurns: 80,
           resume: currentResumeId,
           mcpServers: {

@@ -1,9 +1,12 @@
-import type { Provider } from "../providers/index.js";
+import type { Provider, ProviderId } from "../providers/index.js";
 import type { HistoryStore } from "../history/store.js";
 
 export interface ChatContext {
   cwd: string;
-  provider: Provider;
+  provider?: Provider;
+  getProvider?: () => Provider;
+  setProviderId?: (id: ProviderId) => Promise<void> | void;
+  providerLockedByCli?: boolean;
   getServerUrl: () => string;
   history?: HistoryStore;
 }

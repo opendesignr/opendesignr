@@ -11,9 +11,11 @@ import {
 
 const CRED_DIR = resolve(homedir(), ".boardwright");
 const CRED_FILE = resolve(CRED_DIR, "credentials.json");
+export const CREDENTIALS_FILE = CRED_FILE;
 
 export interface Credentials {
   anthropic_api_key?: string;
+  openai_api_key?: string;
   nvidia_api_key?: string;
   opencode_api_key?: string;
 }
@@ -64,8 +66,16 @@ export function clearNvidiaKey(): void {
 }
 
 export function clearOpencodeKey(): void {
+  clearCredentialKey("opencode_api_key");
+}
+
+export function clearOpenaiKey(): void {
+  clearCredentialKey("openai_api_key");
+}
+
+function clearCredentialKey(key: keyof Credentials): void {
   const c = readCredentials();
-  delete c.opencode_api_key;
+  delete c[key];
   if (Object.keys(c).length === 0) {
     clearCredentials();
   } else {
@@ -83,6 +93,13 @@ export function resolveOpencodeApiKey(): string | null {
   const envKey = process.env.BOARDWRIGHT_OPENCODE_API_KEY;
   if (envKey) return envKey;
   const stored = readCredentials().opencode_api_key;
+  return stored ?? null;
+}
+
+export function resolveOpenaiApiKey(): string | null {
+  const envKey = process.env.OPENAI_API_KEY;
+  if (envKey) return envKey;
+  const stored = readCredentials().openai_api_key;
   return stored ?? null;
 }
 

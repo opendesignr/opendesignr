@@ -8,6 +8,7 @@ import type {
 } from "openai/resources/chat/completions";
 
 import { resolveNvidiaApiKey } from "../../auth/credentials.js";
+import { resolveNvidiaProviderConfig } from "../../settings.js";
 import { generateImage } from "../image-gen.js";
 import {
   adaptBwTools,
@@ -37,11 +38,6 @@ import {
 // transitive deps (agents-core, agents-realtime) in the bundle.
 // ---------------------------------------------------------------------------
 
-const BASE_URL =
-  process.env.BOARDWRIGHT_NVIDIA_BASE_URL ??
-  "https://integrate.api.nvidia.com/v1";
-const DEFAULT_MODEL =
-  process.env.BOARDWRIGHT_NVIDIA_MODEL ?? "z-ai/glm-5.1";
 // Generous — cold boots on NVIDIA's shared endpoint can take >60s for the
 // first chunk. The per-turn maxTurns limit is what actually caps runaway loops.
 const REQUEST_TIMEOUT_MS = 10 * 60_000;
@@ -154,9 +150,10 @@ function makeRun(input: ProviderTurnInput): ProviderRun {
       return;
     }
 
+    const providerConfig = resolveNvidiaProviderConfig();
     const client = new OpenAI({
       apiKey,
-      baseURL: BASE_URL,
+      baseURL: providerConfig.baseUrl,
       timeout: REQUEST_TIMEOUT_MS,
     });
 
@@ -196,7 +193,7 @@ function makeRun(input: ProviderTurnInput): ProviderRun {
 
         const stream = await client.chat.completions.create(
           {
-            model: DEFAULT_MODEL,
+            model: providerConfig.model,
             messages,
             tools: toolSpecs,
             tool_choice: "auto",

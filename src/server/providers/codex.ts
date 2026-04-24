@@ -15,6 +15,8 @@ import {
   type ProviderRun,
   type ProviderTurnInput,
 } from "./types.js";
+import { resolveOpenaiApiKey } from "../../auth/credentials.js";
+import { codexShouldUseApiKey, resolveCodexProviderConfig } from "../../settings.js";
 
 const CODEX_AUTH_PATH = resolve(homedir(), ".codex", "auth.json");
 
@@ -26,10 +28,15 @@ function buildCodex(serverUrl: string): Codex {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) {
     if (typeof v !== "string") continue;
-    if (k === "OPENAI_API_KEY" && !process.env.BOARDWRIGHT_CODEX_USE_API_KEY) {
+    if (k === "OPENAI_API_KEY" && !codexShouldUseApiKey()) {
       continue;
     }
     env[k] = v;
+  }
+  const storedOpenaiKey = resolveOpenaiApiKey();
+  if (storedOpenaiKey && codexShouldUseApiKey()) {
+    env.OPENAI_API_KEY = storedOpenaiKey;
+    env.BOARDWRIGHT_CODEX_USE_API_KEY = "1";
   }
   // Inject the boardwright stdio MCP server so Codex can call our
   // selection-aware tools (generate_image_for_element, patch_loc, etc.)
@@ -55,7 +62,7 @@ function maybeWarnApiKey(): void {
   if (warnedAboutApiKey) return;
   if (
     process.env.OPENAI_API_KEY &&
-    !process.env.BOARDWRIGHT_CODEX_USE_API_KEY
+    !codexShouldUseApiKey()
   ) {
     console.warn(
       "[providers/codex] OPENAI_API_KEY present in env; ignoring it and using ChatGPT subscription auth from ~/.codex/auth.json. Set BOARDWRIGHT_CODEX_USE_API_KEY=1 to forward the key instead.",
@@ -225,11 +232,13 @@ function makeRun(input: ProviderTurnInput): ProviderRun {
   async function* iterate(): AsyncGenerator<NormalizedEvent> {
     maybeWarnApiKey();
     const codex = buildCodex(input.serverUrl);
+    const providerConfig = resolveCodexProviderConfig();
     const threadOptions = {
       workingDirectory: input.cwd,
       skipGitRepoCheck: true,
       approvalPolicy: "never" as const,
       sandboxMode: "danger-full-access" as const,
+      ...(providerConfig.model ? { model: providerConfig.model } : {}),
     };
 
     // Codex has no per-thread system-prompt option; prepend the systemAppend
@@ -418,14 +427,11 @@ export const codexProvider: Provider = {
   id: "codex",
   displayName: "Codex",
   async preflight(): Promise<PreflightResult> {
+    if (resolveOpenaiApiKey() && codexShouldUseApiKey()) {
+      return { ok: true, detail: "api-key" };
+    }
     if (existsSync(CODEX_AUTH_PATH)) {
       return { ok: true, detail: "subscription" };
-    }
-    if (
-      process.env.OPENAI_API_KEY &&
-      process.env.BOARDWRIGHT_CODEX_USE_API_KEY
-    ) {
-      return { ok: true, detail: "api-key" };
     }
     return {
       ok: false,

@@ -2,6 +2,7 @@ import readline from "node:readline";
 import {
   clearAnthropicKey,
   clearNvidiaKey,
+  clearOpenaiKey,
   clearOpencodeKey,
   maskApiKey,
   readCredentials,
@@ -13,6 +14,7 @@ import {
   spawnCodexLogin,
   spawnCodexLogout,
 } from "../auth/codex-auth.js";
+import { updateSettings } from "../settings.js";
 
 export interface AuthOptions {
   show?: boolean;
@@ -220,6 +222,15 @@ async function runOpencodeAuth(opts: AuthOptions): Promise<void> {
 async function runCodexAuth(opts: AuthOptions): Promise<void> {
   if (opts.show) {
     const snap = readCodexAuth();
+    const creds = readCredentials();
+    if (creds.openai_api_key) {
+      console.log(`Codex API key (stored): ${maskApiKey(creds.openai_api_key)}`);
+      return;
+    }
+    if (process.env.OPENAI_API_KEY && process.env.BOARDWRIGHT_CODEX_USE_API_KEY) {
+      console.log(`Codex API key (env): ${maskApiKey(process.env.OPENAI_API_KEY)}`);
+      return;
+    }
     if (!snap.authenticated) {
       console.log(
         "Codex not authenticated. Run `boardwright auth --provider codex` to sign in with ChatGPT.",
@@ -232,16 +243,13 @@ async function runCodexAuth(opts: AuthOptions): Promise<void> {
     return;
   }
 
-  if (!isCodexCliInstalled()) {
-    console.error(
-      "[31m✗[0m `codex` CLI not found on $PATH.\n" +
-        "  Install it first: npm install -g @openai/codex\n" +
-        "  Then re-run: boardwright auth --provider codex",
-    );
-    process.exit(1);
-  }
-
   if (opts.remove) {
+    clearOpenaiKey();
+    updateSettings({ providers: { codex: { useApiKey: false } } });
+    if (!isCodexCliInstalled()) {
+      console.log("[32m✓[0m Stored Codex API key removed.");
+      return;
+    }
     const code = await spawnCodexLogout();
     if (code !== 0) {
       console.error("`codex logout` exited with code " + code);
@@ -252,8 +260,20 @@ async function runCodexAuth(opts: AuthOptions): Promise<void> {
   }
 
   if (opts.key) {
+    writeCredentials({ openai_api_key: opts.key });
+    updateSettings({ providers: { codex: { useApiKey: true } } });
+    console.log(
+      "[32m✓[0m Codex API key stored at ~/.boardwright/credentials.json (mode 0600).",
+    );
+    console.log("  `boardwright serve --provider codex` will use API-key mode.");
+    return;
+  }
+
+  if (!isCodexCliInstalled()) {
     console.error(
-      "Codex doesn't accept a raw key here. Set OPENAI_API_KEY in your env and BOARDWRIGHT_CODEX_USE_API_KEY=1, or omit --key to start the OAuth flow.",
+      "[31m✗[0m `codex` CLI not found on $PATH.\n" +
+        "  Install it first: npm install -g @openai/codex\n" +
+        "  Then re-run: boardwright auth --provider codex",
     );
     process.exit(1);
   }
