@@ -26,12 +26,13 @@ export async function emitAgent(ctx: EmitterContext): Promise<ExportArtifact[]> 
   const capturer = await createCapturer();
   let pngFile: string;
   try {
-    pngFile = await capturer.capture({
+    const result = await capturer.capture({
       serverUrl,
       board,
       outDir,
       scale: ir.meta.scale,
     });
+    pngFile = result.file;
   } finally {
     await capturer.close();
   }

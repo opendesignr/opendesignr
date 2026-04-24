@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { runInit } from "./commands/init.js";
 import { runServe } from "./commands/serve.js";
+import { runHome } from "./commands/home.js";
 import { runRender } from "./commands/render.js";
 import { runMcp } from "./commands/mcp.js";
 import { runAuth } from "./commands/auth.js";
@@ -43,6 +44,15 @@ import {
   runVideoRemoveScene,
   runVideoRename,
 } from "./commands/video.js";
+import {
+  runProjectsArchive,
+  runProjectsCreate,
+  runProjectsLink,
+  runProjectsList,
+  runProjectsOpen,
+  runProjectsRename,
+  runProjectsUnlink,
+} from "./commands/projects.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(
@@ -63,12 +73,31 @@ program
   .argument("[dir]", "Target directory (defaults to current)", ".")
   .option("--force", "Overwrite existing files")
   .option("--no-skills", "Skip installing curated UI/UX skills")
+  .option("--no-register", "Do not add the scaffolded project to Boardwright Home")
   .description("Scaffold a new canvas project")
-  .action(async (dir: string, opts: { force?: boolean; skills?: boolean }) => {
+  .action(async (dir: string, opts: { force?: boolean; skills?: boolean; register?: boolean }) => {
     await runInit({
       dir,
       force: !!opts.force,
       skipSkills: opts.skills === false,
+      register: opts.register !== false,
+    });
+  });
+
+program
+  .command("home")
+  .option("-p, --port <port>", "Port to listen on", "8765")
+  .option("--host <host>", "Host to bind", "localhost")
+  .option(
+    "--provider <id>",
+    "Chat backend for opened projects: claude, codex, nvidia, or opencode",
+  )
+  .description("Start the local Boardwright Home dashboard")
+  .action(async (opts: { port: string; host: string; provider?: string }) => {
+    await runHome({
+      port: Number(opts.port),
+      host: opts.host,
+      provider: opts.provider,
     });
   });
 
@@ -90,6 +119,91 @@ program
       });
     },
   );
+
+const projects = program
+  .command("projects")
+  .alias("project")
+  .description("Manage projects shown in Boardwright Home");
+
+projects
+  .command("list")
+  .alias("ls")
+  .description("List registered Boardwright projects")
+  .action(async () => {
+    await runProjectsList();
+  });
+
+projects
+  .command("create")
+  .argument("<name>", "Project name")
+  .option("--no-skills", "Skip installing curated UI/UX skills")
+  .description("Create a managed project under ~/Boardwright")
+  .action(async (name: string, opts: { skills?: boolean }) => {
+    await runProjectsCreate({
+      name,
+      skipSkills: opts.skills === false,
+    });
+  });
+
+projects
+  .command("link")
+  .argument("<path>", "Existing Boardwright project path")
+  .description("Register an existing canvas folder without moving it")
+  .action(async (path: string) => {
+    await runProjectsLink(path);
+  });
+
+projects
+  .command("unlink")
+  .argument("<id>", "Project id or slug")
+  .description("Remove a project from Boardwright Home without deleting files")
+  .action(async (id: string) => {
+    await runProjectsUnlink(id);
+  });
+
+projects
+  .command("archive")
+  .argument("<id>", "Project id or slug")
+  .description("Hide a project from the default Home list")
+  .action(async (id: string) => {
+    await runProjectsArchive(id, true);
+  });
+
+projects
+  .command("restore")
+  .argument("<id>", "Project id or slug")
+  .description("Restore an archived project")
+  .action(async (id: string) => {
+    await runProjectsArchive(id, false);
+  });
+
+projects
+  .command("rename")
+  .argument("<id>", "Project id or slug")
+  .argument("<name>", "New project name")
+  .description("Rename a project in Boardwright Home")
+  .action(async (id: string, name: string) => {
+    await runProjectsRename(id, name);
+  });
+
+projects
+  .command("open")
+  .argument("<id>", "Project id or slug")
+  .option("-p, --port <port>", "Port to listen on", "8765")
+  .option("--host <host>", "Host to bind", "localhost")
+  .option(
+    "--provider <id>",
+    "Chat backend: claude, codex, nvidia, or opencode",
+  )
+  .description("Serve a registered project")
+  .action(async (id: string, opts: { port: string; host: string; provider?: string }) => {
+    await runProjectsOpen({
+      id,
+      port: Number(opts.port),
+      host: opts.host,
+      provider: opts.provider,
+    });
+  });
 
 program
   .command("render")

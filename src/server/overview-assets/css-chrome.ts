@@ -6,9 +6,72 @@ export const OVERVIEW_CHROME_CSS = String.raw`
    bindings (btn-*, panel tabs, postMessage) remain untouched.
    ────────────────────────────────────────────────────────────── */
 
-/* Topbar — spans left:0 right:300px (over the panel's left edge). */
+body.bw-root {
+  --bw-app-rail-w: 40px;
+  --bw-leftrail-w: 240px;
+}
+body.bw-root.bw-app-rail-expanded {
+  --bw-app-rail-w: 156px;
+}
+
+/* File tabs — Figma-like browser strip above the canvas toolbar. */
+#bw-file-tabs {
+  position: fixed; top: 0; left: 0; right: 0;
+  height: 34px;
+  display: flex; align-items: end;
+  gap: 2px;
+  padding: 0 8px;
+  background: #e9e4dc;
+  border-bottom: 1px solid var(--bw-line);
+  z-index: 35;
+  font-family: var(--bw-font-sans);
+  user-select: none;
+  -webkit-user-select: none;
+}
+body.bw-theme-dark #bw-file-tabs { background: #191820; }
+.bw-file-tab {
+  height: 28px;
+  min-width: 132px;
+  max-width: 220px;
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 0 10px;
+  color: var(--bw-fg-muted);
+  background: rgba(255,253,248,0.46);
+  border: 1px solid var(--bw-line-subtle);
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+  font-size: 11.5px;
+  text-decoration: none;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.bw-file-tab.is-active {
+  background: var(--bw-bg-0);
+  color: var(--bw-fg);
+  border-color: var(--bw-line);
+  font-weight: 600;
+}
+.bw-file-tab--home {
+  min-width: 38px;
+  justify-content: center;
+  padding: 0 9px;
+}
+.bw-file-tab-add {
+  width: 28px; height: 28px;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--bw-fg-muted);
+  background: transparent;
+  border: 0;
+  text-decoration: none;
+  border-radius: 7px 7px 0 0;
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+.bw-file-tab-add:hover { background: rgba(255,253,248,0.58); color: var(--bw-fg); }
+
+/* Topbar — spans over the canvas only, under the file tab strip. */
 #bw-topbar {
-  position: fixed; top: 0; left: 0; right: 300px;
+  position: fixed; top: 34px; left: var(--bw-app-rail-w); right: 300px;
   height: 44px;
   display: flex; align-items: center;
   padding: 0 var(--bw-s-2);
@@ -20,10 +83,12 @@ export const OVERVIEW_CHROME_CSS = String.raw`
   font-family: var(--bw-font-sans);
   user-select: none;
   -webkit-user-select: none;
-  transition: right var(--bw-dur-slow) var(--bw-ease);
+  transition: left var(--bw-dur-slow) var(--bw-ease), right var(--bw-dur-slow) var(--bw-ease);
 }
 body.bw-panel-closed #bw-topbar { right: 0; }
 body.bw-theme-dark #bw-topbar { background: rgba(23,22,28,0.82); border-bottom-color: var(--bw-line); }
+body.bw-workspace-embedded #bw-file-tabs { display: none; }
+body.bw-workspace-embedded #bw-topbar { top: 0; }
 
 .bw-tb-left, .bw-tb-center, .bw-tb-right {
   display: flex; align-items: center; gap: 2px;
@@ -81,6 +146,16 @@ body.bw-theme-dark #bw-topbar { background: rgba(23,22,28,0.82); border-bottom-c
 .bw-tool.is-active { background: var(--bw-accent-soft); color: var(--bw-accent); }
 body.bw-theme-dark .bw-tool.is-active { color: #8AA0FF; }
 .bw-tool[disabled] { opacity: 0.35; cursor: not-allowed; }
+.bw-tool svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.bw-tool[data-tool="move"] svg { fill: currentColor; stroke: currentColor; }
 
 .bw-tb-btn {
   display: inline-flex; align-items: center; justify-content: center;
@@ -125,20 +200,131 @@ body.bw-theme-dark .bw-tool.is-active { color: #8AA0FF; }
 }
 .bw-panel-toggle:hover { background: var(--bw-bg-2); color: var(--bw-fg); }
 
+/* Left application rail: Files / Assets / Find / Variables. */
+#bw-app-rail {
+  position: fixed; top: 34px; left: 0; bottom: 0;
+  width: var(--bw-app-rail-w);
+  background: var(--bw-bg-1);
+  border-right: 1px solid var(--bw-line);
+  z-index: 28;
+  display: flex; flex-direction: column; align-items: stretch;
+  padding: 8px 4px;
+  gap: 4px;
+  font-family: var(--bw-font-sans);
+  box-sizing: border-box;
+  overflow: hidden;
+  transition: width var(--bw-dur-slow) var(--bw-ease);
+}
+body.bw-workspace-embedded #bw-app-rail { top: 0; padding-top: 52px; }
+.bw-app-rail-btn {
+  width: 32px; height: 32px;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--bw-fg-muted);
+  cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  flex: 0 0 auto;
+  gap: 10px;
+  padding: 0;
+  overflow: hidden;
+  transition: width var(--bw-dur-slow) var(--bw-ease), background var(--bw-dur-fast) var(--bw-ease), color var(--bw-dur-fast) var(--bw-ease);
+}
+body.bw-app-rail-expanded .bw-app-rail-btn {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 0 10px;
+}
+.bw-app-rail-btn:hover { background: var(--bw-bg-2); color: var(--bw-fg); }
+.bw-app-rail-btn.is-active { background: var(--bw-accent-soft); color: var(--bw-accent); }
+.bw-app-rail-icon {
+  width: 18px; height: 18px;
+  flex: 0 0 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.55;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.bw-app-rail-label {
+  display: none;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: -0.1px;
+}
+body.bw-app-rail-expanded .bw-app-rail-label { display: inline; }
+.bw-app-rail-toggle {
+  margin-top: auto;
+  width: 32px; height: 32px;
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--bw-fg-muted);
+  cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  gap: 10px;
+  padding: 0;
+  overflow: hidden;
+  transition: width var(--bw-dur-slow) var(--bw-ease), background var(--bw-dur-fast) var(--bw-ease), border-color var(--bw-dur-fast) var(--bw-ease), color var(--bw-dur-fast) var(--bw-ease);
+}
+body.bw-app-rail-expanded .bw-app-rail-toggle {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 0 10px;
+  border-color: var(--bw-line-subtle);
+}
+.bw-app-rail-toggle:hover {
+  background: var(--bw-bg-2);
+  border-color: var(--bw-line);
+  color: var(--bw-fg);
+}
+.bw-app-rail-toggle-icon {
+  width: 18px;
+  flex: 0 0 18px;
+  text-align: center;
+  font-size: 15px;
+  line-height: 1;
+}
+
 /* Leftrail — Figma's "Pages / Layers" sidebar. Collapsible via a peek button. */
 #bw-leftrail {
-  position: fixed; top: 44px; left: 0; bottom: 0;
-  width: 240px;
+  position: fixed; top: 78px; left: var(--bw-app-rail-w); bottom: 0;
+  width: var(--bw-leftrail-w);
   background: var(--bw-bg-1);
   border-right: 1px solid var(--bw-line);
   z-index: 25;
   display: flex; flex-direction: column;
   transform: translateX(0);
-  transition: transform var(--bw-dur-slow) var(--bw-ease);
+  transition: left var(--bw-dur-slow) var(--bw-ease), transform var(--bw-dur-slow) var(--bw-ease);
   font-family: var(--bw-font-sans);
   color: var(--bw-fg);
 }
+body.bw-workspace-embedded #bw-leftrail { top: 44px; }
 body.bw-leftrail-closed #bw-leftrail { transform: translateX(-100%); }
+body.bw-leftrail-closed #bw-app-rail { border-right-color: var(--bw-line); }
+
+.bw-left-pane {
+  display: none;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+.bw-left-pane.is-active { display: flex; }
+.bw-left-pane-title {
+  padding: 10px var(--bw-s-3) 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  color: var(--bw-fg-subtle);
+  border-bottom: 1px solid var(--bw-line-subtle);
+}
 
 .bw-lr-head {
   display: flex; align-items: center;
@@ -275,6 +461,15 @@ body.bw-theme-dark .bw-lr-row.is-active { color: #8AA0FF; }
   min-height: 0 !important;
   padding: 4px 4px 8px !important;
 }
+#bw-leftrail #panel-pane-assets,
+#bw-leftrail #panel-pane-assets.is-visible,
+#bw-leftrail #panel-pane-variables,
+#bw-leftrail #panel-pane-variables.is-visible {
+  display: flex !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  padding: 8px !important;
+}
 /* Figma-style layers tree inside the leftrail: tighter rows, monospace
    tag with soft background, chevron subtle, icon-stub in accent-muted. */
 #bw-leftrail #panel-pane-layers .bw-layer-board {
@@ -352,7 +547,7 @@ body.bw-theme-dark #bw-leftrail #panel-pane-layers .bw-layer-row.is-selected .bw
 /* Peek button — 36x36 floating square, only visible when leftrail closed.
    Matches the "→" arrow in the Figma reference screenshot. */
 #bw-leftrail-peek {
-  position: fixed; top: 60px; left: 8px;
+  position: fixed; top: 92px; left: calc(var(--bw-app-rail-w) + 8px);
   width: 36px; height: 36px;
   display: none; align-items: center; justify-content: center;
   background: rgba(255,253,248,0.92);
@@ -365,8 +560,9 @@ body.bw-theme-dark #bw-leftrail #panel-pane-layers .bw-layer-row.is-selected .bw
   font-size: 14px;
   cursor: pointer;
   z-index: 26;
-  transition: background var(--bw-dur-fast) var(--bw-ease), border-color var(--bw-dur-fast) var(--bw-ease), transform var(--bw-dur-fast) var(--bw-ease);
+  transition: left var(--bw-dur-slow) var(--bw-ease), background var(--bw-dur-fast) var(--bw-ease), border-color var(--bw-dur-fast) var(--bw-ease), transform var(--bw-dur-fast) var(--bw-ease);
 }
+body.bw-workspace-embedded #bw-leftrail-peek { top: 58px; }
 body.bw-leftrail-closed #bw-leftrail-peek { display: inline-flex; }
 #bw-leftrail-peek:hover { background: #fff; border-color: var(--bw-line-strong); transform: translateX(2px); }
 body.bw-theme-dark #bw-leftrail-peek { background: rgba(31,30,38,0.92); }
@@ -439,10 +635,10 @@ body.bw-root.bw-panel-closed {
   --bw-rail-shift: 0px;
 }
 body.bw-root > .bw-brand-bubble {
-  top: 54px;
+  top: 88px;
 }
 body.bw-root > .bw-design-pill {
-  top: 58px;
+  top: 92px;
   /* keep the pill to the LEFT of the brand bubble: bubble is 44px wide,
      plus 10px breathing room. */
   right: calc(var(--bw-rail-right) + 54px);

@@ -17,7 +17,7 @@ function run(cmd, args, opts = {}) {
 
 const temp = await mkdtemp(join(tmpdir(), "boardwright-smoke-"));
 
-run(process.execPath, ["dist/cli.js", "init", temp, "--no-skills"]);
+run(process.execPath, ["dist/cli.js", "init", temp, "--no-skills", "--no-register"]);
 
 const env = { ...process.env, TDIR: temp };
 run(process.execPath, ["scripts/smoke-instance-override.mjs"], { env });

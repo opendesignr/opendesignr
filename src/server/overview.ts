@@ -9,7 +9,15 @@ import {
 } from "./overview-assets.js";
 import { buildOverviewMainScript } from "./overview-main-script.js";
 
-export function renderOverviewHtml(cfg: BoardwrightConfig): string {
+export interface OverviewOptions {
+  projectName?: string;
+  hubUrl?: string;
+}
+
+export function renderOverviewHtml(
+  cfg: BoardwrightConfig,
+  opts: OverviewOptions = {},
+): string {
   const boards = cfg.boards;
   const videos = cfg.videos ?? [];
 
@@ -31,6 +39,13 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
   );
 
   const script = buildOverviewMainScript(initialBoards, initialVideos);
+  const projectName = escapeHtml(opts.projectName ?? "canvas");
+  const homeTab = opts.hubUrl
+    ? `<a class="bw-file-tab bw-file-tab--home" href="${escapeHtml(opts.hubUrl)}" title="Boardwright Home">⌂</a>`
+    : "";
+  const addTab = opts.hubUrl
+    ? `<a class="bw-file-tab-add" href="${escapeHtml(opts.hubUrl)}" title="Open another canvas">＋</a>`
+    : `<button class="bw-file-tab-add" id="bw-file-tab-add" type="button" title="Add board">＋</button>`;
 
   return `<!doctype html>
 <html lang="en">
@@ -42,17 +57,28 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
     <style>${OVERVIEW_CSS}</style>
   </head>
   <body class="bw-root">
+    <div id="bw-file-tabs">
+      ${homeTab}
+      <div class="bw-file-tab is-active" title="${projectName}">
+        <span>${projectName}</span>
+      </div>
+      ${addTab}
+    </div>
     <!-- Figma-style topbar: brand + project name + tool strip + action buttons. -->
     <div id="bw-topbar">
       <div class="bw-tb-left">
         <button class="bw-tb-brand" title="Boardwright">✦</button>
         <span class="bw-tb-sep"></span>
-        <span class="bw-tb-project" id="bw-tb-project">canvas</span>
+        <span class="bw-tb-project" id="bw-tb-project">${projectName}</span>
         <span class="bw-tb-dim" id="bw-tb-count">loading…</span>
       </div>
       <div class="bw-tb-center">
-        <button class="bw-tool is-active" data-tool="move" title="Move (V)">▲</button>
-        <button class="bw-tool" data-tool="hand" title="Hand (Space)">✋</button>
+        <button class="bw-tool is-active" data-tool="move" title="Move / Select (V)" aria-label="Move / Select">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3.5 15.5 9 10.8 10.5 8.8 16.5z"/></svg>
+        </button>
+        <button class="bw-tool" data-tool="hand" title="Hand / Pan (H, hold Space)" aria-label="Hand / Pan">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.5 9V5.4a1.2 1.2 0 0 1 2.4 0V9"/><path d="M8.9 9V4.4a1.2 1.2 0 0 1 2.4 0V9"/><path d="M11.3 9V5.2a1.2 1.2 0 0 1 2.4 0v4.5"/><path d="M13.7 10V7.4a1.2 1.2 0 0 1 2.4 0v4.1c0 3.3-2 5.5-5.1 5.5H9.5c-2.2 0-3.4-1-4.3-2.6L3.8 12a1.2 1.2 0 0 1 2.1-1.2l.8 1.1"/></svg>
+        </button>
         <button class="bw-tool" data-tool="comment" title="Comment" disabled>◎</button>
       </div>
       <div class="bw-tb-right">
@@ -66,34 +92,62 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
       </div>
     </div>
 
+    <nav id="bw-app-rail" aria-label="Workspace sections">
+      <button class="bw-app-rail-btn is-active" type="button" data-left-pane="files" title="Files" aria-label="Files">
+        <svg class="bw-app-rail-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5h5l1.5 2h6.5v7h-13z"/><path d="M3.5 7.5h13"/></svg>
+        <span class="bw-app-rail-label">Files</span>
+      </button>
+      <button class="bw-app-rail-btn" type="button" data-left-pane="assets" title="Assets" aria-label="Assets">
+        <svg class="bw-app-rail-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4h5v5H4z"/><path d="M11 4h5v5h-5z"/><path d="M4 11h5v5H4z"/><path d="M11 11h5v5h-5z"/></svg>
+        <span class="bw-app-rail-label">Assets</span>
+      </button>
+      <button class="bw-app-rail-btn" type="button" data-left-pane="find" title="Find" aria-label="Find">
+        <svg class="bw-app-rail-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="4.5"/><path d="m12 12 4 4"/></svg>
+        <span class="bw-app-rail-label">Find</span>
+      </button>
+      <button class="bw-app-rail-btn" type="button" data-left-pane="variables" title="Variables" aria-label="Variables">
+        <svg class="bw-app-rail-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 5.5 3 10l3 4.5"/><path d="M14 5.5 17 10l-3 4.5"/><path d="M11.5 4.5 8.5 15.5"/></svg>
+        <span class="bw-app-rail-label">Variables</span>
+      </button>
+      <button class="bw-app-rail-toggle" id="bw-app-rail-toggle" type="button" title="Expand sidebar" aria-label="Expand sidebar" aria-expanded="false">
+        <span class="bw-app-rail-toggle-icon">→</span>
+        <span class="bw-app-rail-label">Expand</span>
+      </button>
+    </nav>
+
     <!-- Figma-style leftrail: two stacked sections (Pages/Boards + Layers).
          The Layers subtree is DOM-moved here from the right panel at boot
          time so the existing renderLayersPane() JS keeps working unchanged —
          we only relocate the node. -->
     <aside id="bw-leftrail">
-      <div class="bw-lr-head">
-        <span class="bw-lr-title">Canvas</span>
-        <button class="bw-lr-collapse" id="bw-lr-collapse" title="Hide panel" aria-label="Hide left rail">←</button>
-      </div>
-      <div class="bw-lr-section bw-lr-section-boards">
-        <div class="bw-lr-section-head">
-          <span class="bw-lr-section-title">Boards</span>
-          <button class="bw-lr-add" id="bw-lr-add" title="Add board" aria-label="Add board">＋</button>
+      <div class="bw-left-pane is-active" id="bw-left-files">
+        <div class="bw-lr-head">
+          <span class="bw-lr-title">Files</span>
+          <button class="bw-lr-collapse" id="bw-lr-collapse" title="Hide panel" aria-label="Hide left rail">←</button>
         </div>
-        <div class="bw-lr-list" id="bw-lr-list"></div>
-      </div>
-      <div class="bw-lr-section bw-lr-section-videos">
-        <div class="bw-lr-section-head">
-          <span class="bw-lr-section-title">Videos</span>
+        <div class="bw-lr-section bw-lr-section-boards">
+          <div class="bw-lr-section-head">
+            <span class="bw-lr-section-title">Boards</span>
+            <button class="bw-lr-add" id="bw-lr-add" title="Add board" aria-label="Add board">＋</button>
+          </div>
+          <div class="bw-lr-list" id="bw-lr-list"></div>
         </div>
-        <div class="bw-lr-list" id="bw-lr-videos-list"></div>
-      </div>
-      <div class="bw-lr-section bw-lr-section-layers">
-        <div class="bw-lr-section-head">
-          <span class="bw-lr-section-title">Layers</span>
+        <div class="bw-lr-section bw-lr-section-videos">
+          <div class="bw-lr-section-head">
+            <span class="bw-lr-section-title">Videos</span>
+          </div>
+          <div class="bw-lr-list" id="bw-lr-videos-list"></div>
         </div>
-        <div class="bw-lr-layers-mount" id="bw-lr-layers-mount"></div>
+        <div class="bw-lr-section bw-lr-section-layers">
+          <div class="bw-lr-section-head">
+            <span class="bw-lr-section-title">Layers</span>
+          </div>
+          <div class="bw-lr-layers-mount" id="bw-lr-layers-mount"></div>
+        </div>
       </div>
+      <div class="bw-left-pane" id="bw-left-assets"><div class="bw-left-pane-title">Assets</div><div id="bw-lr-assets-mount"></div></div>
+      <div class="bw-left-pane" id="bw-left-variables"><div class="bw-left-pane-title">Variables</div><div id="bw-lr-variables-mount"></div></div>
+      <div class="bw-left-pane" id="bw-left-find"><div class="bw-left-pane-title">Find</div><div class="bw-lr-empty">Search and command palette hooks will live here. Use ⌘K for now.</div></div>
     </aside>
     <!-- Peek button — the "→" arrow from the Figma reference, shown when leftrail closed. -->
     <button id="bw-leftrail-peek" title="Show boards panel" aria-label="Show boards panel">→</button>
@@ -150,13 +204,13 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
       <div id="panel-tabs">
         <div class="panel-tab is-active" data-pane="controls">Design</div>
         <div class="panel-tab" data-pane="components">Components</div>
-        <div class="panel-tab" data-pane="variables">Variables</div>
-        <div class="panel-tab" data-pane="assets">Assets</div>
+        <div class="panel-tab" data-pane="history">History</div>
       </div>
       <div id="panel-body"></div>
       <div id="panel-pane-layers"></div>
       <div id="panel-pane-components"></div>
       <div id="panel-pane-variables"></div>
+      <div id="panel-pane-history"></div>
       <div id="panel-pane-assets">
         <div class="bw-asset-drop" id="bw-asset-drop">
           <div class="primary">Drop files or click to upload</div>
@@ -183,8 +237,11 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
         var lrCollapse = document.getElementById('bw-lr-collapse');
         var lrPeek = document.getElementById('bw-leftrail-peek');
         var lrAdd = document.getElementById('bw-lr-add');
+        var fileTabAdd = document.getElementById('bw-file-tab-add');
         var panelToggle = document.getElementById('bw-panel-toggle');
         var tbCount = document.getElementById('bw-tb-count');
+        var appRailBtns = document.querySelectorAll('#bw-app-rail [data-left-pane]');
+        var appRailToggle = document.getElementById('bw-app-rail-toggle');
         var activeName = null;
 
         // Leftrail collapse/expand — persisted.
@@ -197,6 +254,31 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
         }
         if (lrCollapse) lrCollapse.addEventListener('click', function () { setLeftrail(true); });
         if (lrPeek) lrPeek.addEventListener('click', function () { setLeftrail(false); });
+
+        // App rail width — compact icons by default, optional labels when expanded.
+        try {
+          if (localStorage.getItem('bw:apprail') === 'expanded') body.classList.add('bw-app-rail-expanded');
+        } catch (_) {}
+        function syncAppRailToggle() {
+          if (!appRailToggle) return;
+          var expanded = body.classList.contains('bw-app-rail-expanded');
+          var icon = appRailToggle.querySelector('.bw-app-rail-toggle-icon');
+          var label = appRailToggle.querySelector('.bw-app-rail-label');
+          appRailToggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+          appRailToggle.setAttribute('aria-label', expanded ? 'Collapse sidebar' : 'Expand sidebar');
+          appRailToggle.setAttribute('title', expanded ? 'Collapse sidebar' : 'Expand sidebar');
+          if (icon) icon.textContent = expanded ? '←' : '→';
+          if (label) label.textContent = expanded ? 'Collapse' : 'Expand';
+        }
+        function setAppRailExpanded(expanded) {
+          body.classList.toggle('bw-app-rail-expanded', !!expanded);
+          try { localStorage.setItem('bw:apprail', expanded ? 'expanded' : 'compact'); } catch (_) {}
+          syncAppRailToggle();
+        }
+        syncAppRailToggle();
+        if (appRailToggle) appRailToggle.addEventListener('click', function () {
+          setAppRailExpanded(!body.classList.contains('bw-app-rail-expanded'));
+        });
 
         // Panel collapse/expand — persisted. body.bw-panel-closed slides
         // #panel out of view and shifts topbar/zoom-pill to the right edge.
@@ -298,6 +380,38 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
           layersMount.appendChild(layersPane);
           layersPane.classList.add('is-visible');
         }
+        var assetsMount = document.getElementById('bw-lr-assets-mount');
+        var assetsPane = document.getElementById('panel-pane-assets');
+        if (assetsMount && assetsPane) {
+          assetsMount.appendChild(assetsPane);
+        }
+        var variablesMount = document.getElementById('bw-lr-variables-mount');
+        var variablesPane = document.getElementById('panel-pane-variables');
+        if (variablesMount && variablesPane) {
+          variablesMount.appendChild(variablesPane);
+        }
+
+        function showLeftPane(name) {
+          var panes = document.querySelectorAll('.bw-left-pane');
+          for (var i = 0; i < panes.length; i++) {
+            panes[i].classList.toggle('is-active', panes[i].id === 'bw-left-' + name);
+          }
+          for (var j = 0; j < appRailBtns.length; j++) {
+            appRailBtns[j].classList.toggle('is-active', appRailBtns[j].getAttribute('data-left-pane') === name);
+          }
+          if (name === 'assets' || name === 'variables') {
+            try { if (window.__bwActivatePane) window.__bwActivatePane(name); } catch (_) {}
+          } else if (name === 'files') {
+            try { if (window.__bwActivatePane) window.__bwActivatePane('controls'); } catch (_) {}
+          }
+        }
+        for (var ap = 0; ap < appRailBtns.length; ap++) {
+          appRailBtns[ap].addEventListener('click', function () {
+            var name = this.getAttribute('data-left-pane') || 'files';
+            showLeftPane(name);
+          });
+        }
+        window.__bwShowLeftPane = showLeftPane;
 
         // Invoked from render() in the main script. Set up BEFORE the main
         // script tag so it's ready on first render.
@@ -310,10 +424,16 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
           try { if (window.__bwRenderLayers) window.__bwRenderLayers(); } catch (_) {}
         };
 
-        // Add-board affordance — the CLI has an add subcommand; in the
-        // browser the fastest path is the existing import-URL flow.
+        // Add-board affordance: prefer the native new-board modal; older
+        // bundles fall back to the import flow.
         if (lrAdd) lrAdd.addEventListener('click', function () {
-          if (window.__bwOpenImport) window.__bwOpenImport();
+          if (window.__bwOpenNewBoard) window.__bwOpenNewBoard();
+          else if (window.__bwOpenImport) window.__bwOpenImport();
+        });
+        if (fileTabAdd) fileTabAdd.addEventListener('click', function (ev) {
+          ev.preventDefault();
+          if (window.__bwOpenNewBoard) window.__bwOpenNewBoard();
+          else if (window.__bwOpenImport) window.__bwOpenImport();
         });
 
         // Keyboard convenience — Space toggles the hand tool hint in the
@@ -324,21 +444,30 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
         for (var k = 0; k < tools.length; k++) {
           if (tools[k].getAttribute('data-tool') === 'move') moveTool = tools[k];
           if (tools[k].getAttribute('data-tool') === 'hand') handTool = tools[k];
+          tools[k].addEventListener('click', function () {
+            var name = this.getAttribute('data-tool') || 'move';
+            if (window.__bwSetTool) window.__bwSetTool(name);
+          });
         }
         window.addEventListener('keydown', function (ev) {
-          if (ev.code === 'Space' && !ev.repeat && document.activeElement && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
-            if (handTool && moveTool) {
-              handTool.classList.add('is-active');
-              moveTool.classList.remove('is-active');
-            }
+          var active = document.activeElement;
+          var inField = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable);
+          if (inField) return;
+          if (!ev.metaKey && !ev.ctrlKey && !ev.altKey && (ev.key === 'v' || ev.key === 'V')) {
+            if (window.__bwSetTool) window.__bwSetTool('move');
+            return;
+          }
+          if (!ev.metaKey && !ev.ctrlKey && !ev.altKey && (ev.key === 'h' || ev.key === 'H')) {
+            if (window.__bwSetTool) window.__bwSetTool('hand');
+            return;
+          }
+          if (ev.code === 'Space' && !ev.repeat) {
+            if (window.__bwSetTemporaryHand) window.__bwSetTemporaryHand(true);
           }
         });
         window.addEventListener('keyup', function (ev) {
           if (ev.code === 'Space') {
-            if (handTool && moveTool) {
-              handTool.classList.remove('is-active');
-              moveTool.classList.add('is-active');
-            }
+            if (window.__bwSetTemporaryHand) window.__bwSetTemporaryHand(false);
           }
         });
       })();
@@ -378,4 +507,10 @@ export function renderOverviewHtml(cfg: BoardwrightConfig): string {
     <script src="/__boardwright/design-ui.js"></script>
   </body>
 </html>`;
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"]/g, (c) =>
+    c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : "&quot;",
+  );
 }

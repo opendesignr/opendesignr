@@ -29,6 +29,15 @@ Do NOT run `boardwright add` / `boardwright video add`, scaffold scenes, or star
 
 "This is simple, I'll just build it" is the anti-pattern. Even a 2-sentence brief still has to exist before code does.
 
+### Tool results are NOT turn boundaries
+
+When `ask_questions` or `pick_option` returns the user's answer, that is a **signal to continue**, not a pause point. The skill is only done when the board has been scaffolded (Step 5). After each tool result:
+
+- If more clarifying answers are needed → proceed to the next question or directions card
+- If the final answer just arrived → **immediately** write the recap (Step 4), ask "Sound right?", and — on confirmation — run `boardwright add` and start editing (Step 5)
+
+Do NOT stop and wait for a fresh user prompt after a tool result. The user already answered; stopping there strands the flow half-done and forces them to nudge you ("hadi devam"). If you notice yourself ending a turn right after receiving a tool result, that's the bug — keep going.
+
 ## Step 1 — ground yourself in the project
 
 Before asking the user anything, look around so your questions aren't generic:

@@ -91,6 +91,13 @@ export const CHAT_SELECTION_SCRIPT = String.raw`
       hoverOverlays[key] = node;
     }
     placeOverlay(node, target);
+    // Hide hover overlays in every OTHER iframe doc — mousemove only fires in
+    // the doc currently under the cursor, so overlays in previously-hovered
+    // boards would otherwise stay visible after the mouse crosses over.
+    for (var k in hoverOverlays) {
+      if (k === key) continue;
+      try { hoverOverlays[k].style.display = 'none'; } catch (_) {}
+    }
   }
   function hideAllHoverOverlays() {
     for (var k in hoverOverlays) {
@@ -136,7 +143,7 @@ export const CHAT_SELECTION_SCRIPT = String.raw`
   }
 
   function onMouseMove(e) {
-    if (!state.selectMode && !state.tweakMode) return;
+    if (!state.selectMode && !state.tweakMode && !state.canvasSelectMode) return;
     var target = e.target;
     if (!target || target.id === 'root' ||
         target.tagName === 'HTML' || target.tagName === 'BODY' ||
@@ -146,9 +153,16 @@ export const CHAT_SELECTION_SCRIPT = String.raw`
     }
     showHoverOverlay(target);
   }
+  function onMouseLeaveDoc(e) {
+    if (!state.selectMode && !state.tweakMode && !state.canvasSelectMode) return;
+    var doc = e.currentTarget;
+    if (doc && doc.__bwDocKey && hoverOverlays[doc.__bwDocKey]) {
+      try { hoverOverlays[doc.__bwDocKey].style.display = 'none'; } catch (_) {}
+    }
+  }
 
   function onClick(e) {
-    if (!state.selectMode && !state.tweakMode) return;
+    if (!state.selectMode && !state.tweakMode && !state.canvasSelectMode) return;
     e.preventDefault();
     e.stopPropagation();
     if (e.stopImmediatePropagation) e.stopImmediatePropagation();
@@ -157,7 +171,7 @@ export const CHAT_SELECTION_SCRIPT = String.raw`
     // pointer-events:none — but be defensive)
     if (target.getAttribute && target.getAttribute('data-bw-overlay')) return;
 
-    if (state.tweakMode) {
+    if (state.tweakMode || state.canvasSelectMode) {
       // Alt+click drills into the component's internals instead of selecting
       // the component root. One-shot flag on the DOM node is read + cleared
       // inside extractElementInfo.
@@ -165,12 +179,11 @@ export const CHAT_SELECTION_SCRIPT = String.raw`
       var info2 = extractElementInfo(target);
       var pickTarget = info2 && info2.pickEl ? info2.pickEl : target;
       var shift = !!(e && e.shiftKey);
-      // Shift-click adds to the selection without closing tweak mode —
-      // matches Figma's multi-select primitive. First click (no shift)
-      // behaves as before: pick and exit tweak.
-      if (!shift) pinOverlayOn(pickTarget);
-      var cb = state.tweakCallback;
-      if (!shift) exitTweak();
+      // Shift-click adds to the selection. In legacy tweak mode, first click
+      // is one-shot; in canvas-select mode the Move tool remains active.
+      if (!shift && state.tweakMode) pinOverlayOn(pickTarget);
+      var cb = state.canvasSelectMode ? state.canvasSelectCallback : state.tweakCallback;
+      if (!shift && state.tweakMode) exitTweak();
       if (typeof cb === 'function') {
         try { cb({ element: pickTarget, info: info2, shiftKey: shift }); } catch (err) { console.warn('[boardwright] tweak cb threw', err); }
       }
@@ -524,12 +537,80 @@ export const CHAT_SELECTION_SCRIPT = String.raw`
     if (frame && frame.classList) frame.classList.toggle('bw-pick-on', !!on);
   }
 
+  // When iframes are pointer-events:auto (Move tool / pick modes), wheel and
+  // middle-button events over a board land on the iframe and never reach the
+  // parent viewport — breaking zoom, shift-scroll pan, and middle-button pan
+  // over boards. Forward them manually with coordinate translation.
+  function makeWheelForwarder(iframe) {
+    return function (e) {
+      var vp = document.getElementById('viewport');
+      if (!vp) return;
+      var rect = iframe.getBoundingClientRect();
+      var iw = iframe.offsetWidth || rect.width || 1;
+      var ih = iframe.offsetHeight || rect.height || 1;
+      var sx = rect.width / iw;
+      var sy = rect.height / ih;
+      try {
+        var synth = new WheelEvent('wheel', {
+          deltaX: e.deltaX, deltaY: e.deltaY, deltaZ: e.deltaZ, deltaMode: e.deltaMode,
+          clientX: rect.left + e.clientX * sx,
+          clientY: rect.top + e.clientY * sy,
+          ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, altKey: e.altKey,
+          bubbles: true, cancelable: true,
+        });
+        vp.dispatchEvent(synth);
+      } catch (_) {}
+      e.preventDefault();
+    };
+  }
+  function makeMiddleDownForwarder(iframe) {
+    return function (e) {
+      if (e.button !== 1) return;
+      var vp = document.getElementById('viewport');
+      if (!vp) return;
+      var rect = iframe.getBoundingClientRect();
+      var iw = iframe.offsetWidth || rect.width || 1;
+      var ih = iframe.offsetHeight || rect.height || 1;
+      var sx = rect.width / iw;
+      var sy = rect.height / ih;
+      try {
+        var synth = new PointerEvent('pointerdown', {
+          pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: e.isPrimary,
+          button: e.button, buttons: e.buttons,
+          clientX: rect.left + e.clientX * sx,
+          clientY: rect.top + e.clientY * sy,
+          ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, altKey: e.altKey,
+          bubbles: true, cancelable: true,
+        });
+        vp.dispatchEvent(synth);
+      } catch (_) {}
+      e.preventDefault();
+    };
+  }
+  function attachNavForwarders(doc, iframe) {
+    if (!iframe) return null;
+    var wheelFwd = makeWheelForwarder(iframe);
+    var downFwd = makeMiddleDownForwarder(iframe);
+    try { doc.addEventListener('wheel', wheelFwd, { capture: true, passive: false }); } catch (_) {
+      try { doc.addEventListener('wheel', wheelFwd, true); } catch (_) {}
+    }
+    try { doc.addEventListener('pointerdown', downFwd, true); } catch (_) {}
+    return { wheelFwd: wheelFwd, downFwd: downFwd };
+  }
+  function detachNavForwarders(doc, bundle) {
+    if (!bundle) return;
+    try { doc.removeEventListener('wheel', bundle.wheelFwd, true); } catch (_) {}
+    try { doc.removeEventListener('pointerdown', bundle.downFwd, true); } catch (_) {}
+  }
+
   function enterSelect() {
     if (state.selectMode) return;
+    if (state.canvasSelectMode) exitCanvasSelect();
     state.selectMode = true;
     showSelectBanner();
     forEachSelectableDoc(function (doc, iframe) {
       doc.addEventListener('mousemove', onMouseMove, true);
+      doc.addEventListener('mouseleave', onMouseLeaveDoc);
       doc.addEventListener('click', onClick, true);
       try { doc.body.style.cursor = 'crosshair'; } catch (_) {}
       setIframesPickable(iframe, true);
@@ -545,6 +626,7 @@ export const CHAT_SELECTION_SCRIPT = String.raw`
       var L = attachedListeners[i];
       try {
         L.doc.removeEventListener('mousemove', onMouseMove, true);
+        L.doc.removeEventListener('mouseleave', onMouseLeaveDoc);
         L.doc.removeEventListener('click', onClick, true);
         L.doc.body.style.cursor = '';
       } catch (_) {}
@@ -559,11 +641,13 @@ export const CHAT_SELECTION_SCRIPT = String.raw`
   function enterTweak(cb) {
     if (state.tweakMode) exitTweak();
     if (state.selectMode) exitSelect();
+    if (state.canvasSelectMode) exitCanvasSelect();
     state.tweakMode = true;
     state.tweakCallback = cb;
     showTweakBanner();
     forEachSelectableDoc(function (doc, iframe) {
       doc.addEventListener('mousemove', onMouseMove, true);
+      doc.addEventListener('mouseleave', onMouseLeaveDoc);
       doc.addEventListener('click', onClick, true);
       try { doc.body.style.cursor = 'crosshair'; } catch (_) {}
       setIframesPickable(iframe, true);
@@ -580,12 +664,54 @@ export const CHAT_SELECTION_SCRIPT = String.raw`
       var L = attachedListeners[i];
       try {
         L.doc.removeEventListener('mousemove', onMouseMove, true);
+        L.doc.removeEventListener('mouseleave', onMouseLeaveDoc);
         L.doc.removeEventListener('click', onClick, true);
         L.doc.body.style.cursor = '';
       } catch (_) {}
       setIframesPickable(L.iframe, false);
     }
     attachedListeners = [];
+  }
+  function enterCanvasSelect(cb) {
+    if (state.canvasSelectMode && state.canvasSelectCallback === cb) return;
+    if (state.selectMode) exitSelect();
+    if (state.tweakMode) exitTweak();
+    if (state.canvasSelectMode) exitCanvasSelect();
+    state.canvasSelectMode = true;
+    state.canvasSelectCallback = cb;
+    forEachSelectableDoc(function (doc, iframe) {
+      doc.addEventListener('mousemove', onMouseMove, true);
+      doc.addEventListener('mouseleave', onMouseLeaveDoc);
+      doc.addEventListener('click', onClick, true);
+      try { doc.body.style.cursor = 'default'; } catch (_) {}
+      setIframesPickable(iframe, true);
+      var nav = attachNavForwarders(doc, iframe);
+      attachedListeners.push({ doc: doc, iframe: iframe, nav: nav });
+    });
+  }
+  function exitCanvasSelect() {
+    if (!state.canvasSelectMode) return;
+    state.canvasSelectMode = false;
+    state.canvasSelectCallback = null;
+    destroyAllHoverOverlays();
+    for (var i = 0; i < attachedListeners.length; i++) {
+      var L = attachedListeners[i];
+      try {
+        L.doc.removeEventListener('mousemove', onMouseMove, true);
+        L.doc.removeEventListener('mouseleave', onMouseLeaveDoc);
+        L.doc.removeEventListener('click', onClick, true);
+        L.doc.body.style.cursor = '';
+      } catch (_) {}
+      detachNavForwarders(L.doc, L.nav);
+      setIframesPickable(L.iframe, false);
+    }
+    attachedListeners = [];
+  }
+  function refreshCanvasSelect() {
+    if (!state.canvasSelectMode) return;
+    var cb = state.canvasSelectCallback;
+    exitCanvasSelect();
+    enterCanvasSelect(cb);
   }
   var tweakBanner = null;
   function showTweakBanner() {
@@ -610,6 +736,10 @@ export const CHAT_SELECTION_SCRIPT = String.raw`
     enter: enterTweak,
     exit: exitTweak,
     isActive: function () { return !!state.tweakMode; },
+    enterCanvasSelect: enterCanvasSelect,
+    exitCanvasSelect: exitCanvasSelect,
+    refreshCanvasSelect: refreshCanvasSelect,
+    isCanvasSelectActive: function () { return !!state.canvasSelectMode; },
     clearPin: clearPinnedOverlay,
     // Drop a prompt into the chat drawer and open it (commit path: "ask Claude
     // to apply these style changes to the JSX source").
@@ -623,6 +753,10 @@ export const CHAT_SELECTION_SCRIPT = String.raw`
     // soft-reload without re-entering tweak mode.
     extract: extractElementInfo,
   };
+
+  if (window.__bwGetTool && window.__bwGetTool() === 'move' && window.__bwOnElementPicked) {
+    enterCanvasSelect(window.__bwOnElementPicked);
+  }
 
   input.addEventListener('keydown', function (e) {
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {

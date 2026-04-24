@@ -1,11 +1,12 @@
 import { spawn } from "node:child_process";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, relative } from "node:path";
 
 import type { ChatCompletionFunctionTool } from "openai/resources/chat/completions";
 
 import { buildBoardwrightHttpTools, type BwToolExec } from "./bw-tools-http.js";
 import { isReviewableEdit, resolveInCwd } from "./shared.js";
+import type { HistoryStore } from "../history/store.js";
 
 export interface ToolCtx {
   cwd: string;
@@ -13,6 +14,7 @@ export interface ToolCtx {
   readOnly: boolean;
   editedFiles: Set<string>;
   signal: AbortSignal;
+  history?: HistoryStore;
 }
 
 export interface ToolExec {
@@ -81,7 +83,9 @@ export function buildFsTools(): ToolExec[] {
         const content = String(args.content ?? "");
         const abs = resolveInCwd(ctx.cwd, fp);
         await mkdir(dirname(abs), { recursive: true });
+        if (ctx.history) await ctx.history.snapshotBeforeWrite({ abs, source: "agent-write" });
         await writeFile(abs, content, "utf-8");
+        if (ctx.history) await ctx.history.pruneFile(relative(ctx.cwd, abs));
         if (isReviewableEdit(abs)) ctx.editedFiles.add(abs);
         return `wrote ${content.length} chars to ${abs}`;
       },
@@ -122,7 +126,9 @@ export function buildFsTools(): ToolExec[] {
           }
           out = raw.slice(0, first) + newStr + raw.slice(first + oldStr.length);
         }
+        if (ctx.history) await ctx.history.snapshotBeforeWrite({ abs, source: "agent-edit" });
         await writeFile(abs, out, "utf-8");
+        if (ctx.history) await ctx.history.pruneFile(relative(ctx.cwd, abs));
         if (isReviewableEdit(abs)) ctx.editedFiles.add(abs);
         return `edited ${abs}`;
       },

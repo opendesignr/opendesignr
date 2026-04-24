@@ -57,12 +57,13 @@ export async function runHandoff(opts: HandoffOptions): Promise<void> {
   const capturer = await createCapturer();
   let pngFile: string;
   try {
-    pngFile = await capturer.capture({
+    const result = await capturer.capture({
       serverUrl: server.url,
       board,
       outDir: bundleDir,
       scale: opts.scale,
     });
+    pngFile = result.file;
   } finally {
     await capturer.close();
     await server.close();

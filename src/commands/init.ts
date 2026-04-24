@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runSkillsInstall } from "./skills.js";
+import { registerWorkspaceProject } from "../workspace.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -10,10 +11,42 @@ export interface InitOptions {
   dir: string;
   force: boolean;
   skipSkills: boolean;
+  register: boolean;
 }
 
 export async function runInit(opts: InitOptions): Promise<void> {
   const target = resolve(process.cwd(), opts.dir);
+  await scaffoldCanvasProject({
+    target,
+    force: opts.force,
+    skipSkills: opts.skipSkills,
+  });
+
+  if (opts.register) {
+    try {
+      await registerWorkspaceProject({ path: target, kind: "linked" });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn(
+        `\u001b[33m!\u001b[0m Could not register project in Boardwright home.\n  Reason: ${msg}`,
+      );
+    }
+  }
+
+  console.log("");
+  console.log("Next steps:");
+  console.log(`  cd ${opts.dir === "." ? "." : opts.dir}`);
+  console.log("  boardwright serve");
+  console.log("");
+  console.log("Then open http://localhost:8765");
+}
+
+export async function scaffoldCanvasProject(opts: {
+  target: string;
+  force: boolean;
+  skipSkills: boolean;
+}): Promise<void> {
+  const target = resolve(opts.target);
   const templateDir = resolve(__dirname, "../template");
 
   if (!existsSync(templateDir)) {
@@ -56,11 +89,4 @@ export async function runInit(opts: InitOptions): Promise<void> {
       );
     }
   }
-
-  console.log("");
-  console.log("Next steps:");
-  console.log(`  cd ${opts.dir === "." ? "." : opts.dir}`);
-  console.log("  boardwright serve");
-  console.log("");
-  console.log("Then open http://localhost:8765");
 }

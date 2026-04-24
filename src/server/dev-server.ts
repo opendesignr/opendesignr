@@ -43,6 +43,8 @@ import { installSourceMutationRoutes } from "./routes/source-mutations.js";
 import { installSelectionProposalRoutes } from "./routes/selection-proposals.js";
 import { installProjectDataRoutes } from "./routes/project-data.js";
 import { installImportExportRoutes } from "./routes/import-export.js";
+import { installHistoryRoutes } from "./routes/history.js";
+import { createHistoryStore } from "./history/store.js";
 import { RELOAD_SCRIPT } from "./reload-script.js";
 
 interface SseClient {
@@ -66,6 +68,8 @@ export async function startDevServer(options: {
   port: number;
   host: string;
   providerId?: ProviderId;
+  projectName?: string;
+  hubUrl?: string;
 }): Promise<DevServer> {
   const { cwd, port, host } = options;
   const providerId: ProviderId = options.providerId ?? "claude";
@@ -100,6 +104,9 @@ export async function startDevServer(options: {
     }
   }
   console.log(`[dev-server] provider=${provider.displayName} (${provider.id})`);
+
+  const historyStore = await createHistoryStore(cwd);
+  await historyStore.pruneAll();
 
   const app = connect();
   const clients = new Map<number, SseClient>();
@@ -250,19 +257,36 @@ export async function startDevServer(options: {
   app.use("/api/chat", async (req, res) => {
     console.log(`[api/chat] ${req.method} received`);
     try {
-      await handleChatRequest(req, res, { cwd, provider, getServerUrl });
+      await handleChatRequest(req, res, { cwd, provider, getServerUrl, history: historyStore });
     } catch (err) {
       console.warn("[api/chat] handler threw:", err);
       try { res.end(); } catch { /* ignore */ }
     }
   });
 
-  installSourceMutationRoutes(app, cwd);
+  installSourceMutationRoutes(app, cwd, historyStore);
 
   installSelectionProposalRoutes(app, cwd);
 
   installProjectDataRoutes(app, cwd);
   installImportExportRoutes(app, { cwd, host, getBoundPort: () => boundPort });
+
+  // scheduleReload + classifyScope are defined later (they close over watcher
+  // state that only exists after server.listen). History routes are registered
+  // here — before the static fallback — with thin shims that defer to those
+  // references once they're assigned in the watcher setup below.
+  let scheduleReloadRef:
+    | ((kind: "soft" | "boards" | "full", scope?: string) => void)
+    | null = null;
+  let classifyScopeRef: ((path: string) => Promise<string | null>) | null = null;
+  installHistoryRoutes(app, cwd, {
+    store: historyStore,
+    scheduleReload: (kind, scope) => {
+      if (scheduleReloadRef) scheduleReloadRef(kind, scope);
+    },
+    classifyScopeForRel: async (rel) =>
+      classifyScopeRef ? classifyScopeRef(resolve(cwd, rel)) : null,
+  });
 
   app.use(async (req, res, next) => {
     const url = req.url ?? "/";
@@ -280,7 +304,12 @@ export async function startDevServer(options: {
     if (!boardName && !videoName) {
       res.setHeader("Content-Type", "text/html; charset=utf-8");
       res.setHeader("Cache-Control", "no-store");
-      res.end(renderOverviewHtml(cfg));
+      res.end(
+        renderOverviewHtml(cfg, {
+          projectName: options.projectName,
+          hubUrl: options.hubUrl,
+        }),
+      );
       return;
     }
 
@@ -371,6 +400,8 @@ export async function startDevServer(options: {
         p.includes("/node_modules/") ||
         p.includes("/.git/") ||
         p.includes("/dist/") ||
+        p.includes("/.boardwright/") ||
+        p === resolve(cwd, ".boardwright") ||
         p.endsWith(".DS_Store")
       ) return true;
       for (const dir of ignoredOutDirs) {
@@ -456,6 +487,9 @@ export async function startDevServer(options: {
     }
     return null;
   };
+
+  scheduleReloadRef = scheduleReload;
+  classifyScopeRef = classifyScope;
 
   const tokensSourceAbs = resolve(cwd, TOKENS_SOURCE_REL);
   const tokensOutputAbs = resolve(cwd, "tokens.js");

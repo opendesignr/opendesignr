@@ -24,6 +24,16 @@ export function isProviderId(value: unknown): value is ProviderId {
   );
 }
 
+export function resolveProviderId(flag?: string): ProviderId {
+  const raw = flag ?? process.env.BOARDWRIGHT_PROVIDER ?? "claude";
+  if (!isProviderId(raw)) {
+    throw new Error(
+      `unknown provider "${raw}" — expected "claude", "codex", "nvidia", or "opencode"`,
+    );
+  }
+  return raw;
+}
+
 export type { Provider, ProviderId } from "./types.js";
 export type {
   AskUserBatchFn,

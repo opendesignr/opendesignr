@@ -18,6 +18,13 @@ export const OVERVIEW_COMMAND_PALETTE_SCRIPT = String.raw`
       cmds.push({ label: 'Open Variables', hint: 'panel', run: function () { panel.classList.add('open'); activatePane('variables'); syncPanelState(); } });
       cmds.push({ label: 'Open Assets', hint: 'panel', run: function () { panel.classList.add('open'); activatePane('assets'); syncPanelState(); } });
       cmds.push({ label: 'Open Controls', hint: 'panel', run: function () { panel.classList.add('open'); activatePane('controls'); syncPanelState(); } });
+      cmds.push({ label: 'Open History', hint: 'panel', run: function () { panel.classList.add('open'); activatePane('history'); syncPanelState(); } });
+      cmds.push({ label: 'Undo last saved file', hint: 'history', run: function () {
+        if (typeof window.__bwRevertLastSavedFile === 'function') window.__bwRevertLastSavedFile();
+      }});
+      cmds.push({ label: 'Redo last revert', hint: 'history', run: function () {
+        if (typeof window.__bwRedoLastRevert === 'function') window.__bwRedoLastRevert();
+      }});
       if (tweakTarget) {
         cmds.push({ label: 'Duplicate selection', hint: 'edit', run: function () {
           runSourceOp('duplicate').then(function (b) { if (b && b.ok) showToast('Duplicated', 'ok'); });
@@ -172,10 +179,30 @@ export const OVERVIEW_COMMAND_PALETTE_SCRIPT = String.raw`
         openCommandPalette();
         return;
       }
-      // --- Cmd+Z / Cmd+Shift+Z — undo/redo (only when a tweak is active)
+      // --- Cmd+Z / Cmd+Shift+Z
+      //   * with an active tweak selection: session-level undo/redo on the
+      //     in-memory gizmo history (pre-save, untouched behavior)
+      //   * without a tweak: Cmd+Z = file undo (revert last saved file),
+      //     Cmd+Shift+Z = file redo (re-apply the most recent revert)
       if (!inField && mod && (e.key === 'z' || e.key === 'Z')) {
         e.preventDefault();
-        if (tweakTarget) { e.shiftKey ? doRedo() : doUndo(); }
+        if (tweakTarget) {
+          e.shiftKey ? doRedo() : doUndo();
+        } else if (e.shiftKey) {
+          if (typeof window.__bwRedoLastRevert === 'function' &&
+              typeof window.__bwHasRedo === 'function' &&
+              window.__bwHasRedo()) {
+            window.__bwRedoLastRevert();
+          }
+        } else if (typeof window.__bwRevertLastSavedFile === 'function') {
+          window.__bwRevertLastSavedFile();
+        }
+        return;
+      }
+      // --- Cmd+Y — file-level redo (always, regardless of tweak state)
+      if (!inField && mod && (e.key === 'y' || e.key === 'Y')) {
+        e.preventDefault();
+        if (typeof window.__bwRedoLastRevert === 'function') window.__bwRedoLastRevert();
         return;
       }
       // --- Cmd+S — save the current tweak
@@ -207,7 +234,16 @@ export const OVERVIEW_COMMAND_PALETTE_SCRIPT = String.raw`
       if (!inField && e.code === 'Space' && !spaceHeld && !e.repeat) {
         spaceHeld = true;
         setPanOverride(true);
+        if (window.__bwSetTemporaryHand) window.__bwSetTemporaryHand(true);
         e.preventDefault();
+        return;
+      }
+
+      if (!inField && e.key === 'Escape') {
+        if (window.__bwClearSelection && window.__bwHasSelection && window.__bwHasSelection()) {
+          e.preventDefault();
+          window.__bwClearSelection();
+        }
         return;
       }
 
@@ -288,6 +324,7 @@ export const OVERVIEW_COMMAND_PALETTE_SCRIPT = String.raw`
       if (e.code === 'Space' && spaceHeld) {
         spaceHeld = false;
         setPanOverride(false);
+        if (window.__bwSetTemporaryHand) window.__bwSetTemporaryHand(false);
       }
     });
 

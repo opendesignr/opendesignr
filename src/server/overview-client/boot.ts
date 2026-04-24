@@ -18,6 +18,39 @@ export function buildOverviewBootScript(
     var frameMap = {};  // "board:name" | "video:name" → { frame, label, iframe, kind }
     var tx = 0, ty = 0, scale = 1;
     var fitPending = true;   // true until the first successful fit()
+    var activeTool = 'move';
+    var temporaryHand = false;
+
+    function effectiveTool() {
+      return temporaryHand ? 'hand' : activeTool;
+    }
+    function syncToolState() {
+      var tool = effectiveTool();
+      document.body.classList.toggle('bw-tool-move', tool === 'move');
+      document.body.classList.toggle('bw-tool-hand', tool === 'hand');
+      if (viewport) {
+        viewport.classList.toggle('is-hand-tool', tool === 'hand');
+      }
+      var tools = document.querySelectorAll('.bw-tool[data-tool]');
+      for (var i = 0; i < tools.length; i++) {
+        var name = tools[i].getAttribute('data-tool');
+        tools[i].classList.toggle('is-active', name === tool || (tool === 'hand' && name === 'hand'));
+      }
+      if (window.__bwTweak && window.__bwOnElementPicked) {
+        if (tool === 'move' && window.__bwTweak.enterCanvasSelect) window.__bwTweak.enterCanvasSelect(window.__bwOnElementPicked);
+        else if (window.__bwTweak.exitCanvasSelect) window.__bwTweak.exitCanvasSelect();
+      }
+    }
+    window.__bwSetTool = function (tool) {
+      if (tool !== 'move' && tool !== 'hand' && tool !== 'comment') return;
+      activeTool = tool === 'comment' ? 'move' : tool;
+      syncToolState();
+    };
+    window.__bwGetTool = function () { return activeTool; };
+    window.__bwSetTemporaryHand = function (on) {
+      temporaryHand = !!on;
+      syncToolState();
+    };
 
     function layoutTotals(boards, videos) {
       videos = videos || [];
@@ -82,6 +115,7 @@ export function buildOverviewBootScript(
       frame.appendChild(iframe);
       iframe.addEventListener('load', function () {
         try { if (window.__bwRenderLayers) window.__bwRenderLayers(); } catch (_) {}
+        try { if (window.__bwTweak && window.__bwTweak.refreshCanvasSelect) window.__bwTweak.refreshCanvasSelect(); } catch (_) {}
       });
 
       frame.addEventListener('dblclick', function () {
@@ -201,7 +235,42 @@ export function buildOverviewBootScript(
 
     render(currentBoards, currentVideos);
     fit();
+    syncToolState();
     window.addEventListener('resize', fit);
+
+    // Overflow badges: iframes postMessage their rendered content size, we
+    // draw a red dashed line at the declared bottom + a badge with the delta.
+    // When content fits, any stale overlay is removed. Works for boards only
+    // (videos use fixed durations/frames — overflow check is not meaningful).
+    window.addEventListener('message', function (ev) {
+      var d = ev && ev.data;
+      if (!d || typeof d !== 'object' || d.__bw !== 1 || d.kind !== 'overflow') return;
+      var entry = frameMap['board:' + d.board];
+      if (!entry) return;
+      var overflowY = Math.max(0, (d.contentH | 0) - (d.declaredH | 0));
+      var overflowX = Math.max(0, (d.contentW | 0) - (d.declaredW | 0));
+      var line = entry.frame.querySelector('.bw-ofl-line');
+      var badge = entry.frame.querySelector('.bw-ofl-badge');
+      if (overflowY <= 0 && overflowX <= 0) {
+        if (line) line.remove();
+        if (badge) badge.remove();
+        return;
+      }
+      if (!line) {
+        line = document.createElement('div');
+        line.className = 'bw-ofl-line';
+        entry.frame.appendChild(line);
+      }
+      if (!badge) {
+        badge = document.createElement('div');
+        badge.className = 'bw-ofl-badge';
+        entry.frame.appendChild(badge);
+      }
+      var parts = [];
+      if (overflowY > 0) parts.push('+' + overflowY + 'px ↓');
+      if (overflowX > 0) parts.push('+' + overflowX + 'px →');
+      badge.textContent = 'OVERFLOW ' + parts.join(' ');
+    });
 
     // Expose render so external reload-script (SSE 'boards-updated') can
     // re-fetch the config + refresh both boards and videos in place.
@@ -226,19 +295,97 @@ export function buildOverviewBootScript(
       apply();
     }, { passive: false });
 
-    // Click-drag pan. Iframes default to pointer-events:none so the drag
-    // lands on .board-frame (or world). We defer pan-start until the pointer
-    // moves past a small threshold — short clicks on .board-frame still fire
-    // their dblclick handler (open single-board view).
+    function isChromeTarget(target) {
+      return target && target.closest && target.closest(
+        '#panel, #panel-tab, #controls, #hud, #bw-gizmo, .bw-handle, .bw-rot-handle, [data-bw-overlay], #bw-file-tabs, #bw-topbar, #bw-app-rail, #bw-leftrail, #bw-leftrail-peek, #bw-zoom-pill'
+      );
+    }
+
+    function updateMarqueeRect(el, a, b) {
+      var left = Math.min(a.x, b.x);
+      var top = Math.min(a.y, b.y);
+      var width = Math.abs(a.x - b.x);
+      var height = Math.abs(a.y - b.y);
+      el.style.left = left + 'px';
+      el.style.top = top + 'px';
+      el.style.width = width + 'px';
+      el.style.height = height + 'px';
+    }
+    function rectsIntersect(a, b) {
+      return a.left <= b.right && a.right >= b.left && a.top <= b.bottom && a.bottom >= b.top;
+    }
+    function selectableElementsInScreenRect(rect) {
+      var out = [];
+      for (var key in frameMap) {
+        var entry = frameMap[key];
+        if (!entry || entry.kind !== 'board') continue;
+        var iframe = entry.iframe;
+        var doc = null;
+        try { doc = iframe.contentDocument; } catch (_) {}
+        if (!doc || !doc.body) continue;
+        var ifRect = iframe.getBoundingClientRect();
+        var iw = iframe.width ? parseFloat(iframe.width) : iframe.offsetWidth;
+        var ih = iframe.height ? parseFloat(iframe.height) : iframe.offsetHeight;
+        var sx2 = iw > 0 ? ifRect.width / iw : 1;
+        var sy2 = ih > 0 ? ifRect.height / ih : 1;
+        var nodes = [];
+        try { nodes = doc.querySelectorAll('[data-bw-loc]'); } catch (_) {}
+        for (var i = 0; i < nodes.length; i++) {
+          var node = nodes[i];
+          if (!node || node.getAttribute && node.getAttribute('data-bw-overlay')) continue;
+          var nr = node.getBoundingClientRect();
+          if (nr.width < 2 || nr.height < 2) continue;
+          var screenRect = {
+            left: ifRect.left + nr.left * sx2,
+            top: ifRect.top + nr.top * sy2,
+            right: ifRect.left + nr.right * sx2,
+            bottom: ifRect.top + nr.bottom * sy2,
+          };
+          if (rectsIntersect(rect, screenRect)) {
+            out.push({ element: node, area: nr.width * nr.height });
+          }
+        }
+      }
+      out.sort(function (a, b) { return b.area - a.area; });
+      return out.slice(0, 24);
+    }
+    function finishMarquee(a, b, additive) {
+      if (!window.__bwTweak || !window.__bwTweak.extract || !window.__bwOnElementPicked) return;
+      var rect = {
+        left: Math.min(a.x, b.x),
+        top: Math.min(a.y, b.y),
+        right: Math.max(a.x, b.x),
+        bottom: Math.max(a.y, b.y),
+      };
+      var hits = selectableElementsInScreenRect(rect);
+      for (var i = 0; i < hits.length; i++) {
+        var info = null;
+        try { info = window.__bwTweak.extract(hits[i].element); } catch (_) {}
+        if (!info) continue;
+        window.__bwOnElementPicked({
+          element: info.pickEl || hits[i].element,
+          info: info,
+          shiftKey: additive || i > 0,
+        });
+      }
+    }
+
+    // Pointer model: Move selects/marquee-selects, Hand/Space/middle-button pans.
     var dragging = false, sx = 0, sy = 0, stx = 0, sty = 0;
     var pendingPan = null;  // { x, y, ptrId, stx, sty } between pointerdown and threshold cross
+    var pendingMarquee = null;
+    var marqueeEl = null;
     viewport.addEventListener('pointerdown', function (e) {
-      if (e.button !== 0) return;
-      // Don't hijack drags on Boardwright UI chrome.
-      if (e.target && e.target.closest && e.target.closest(
-        '#panel, #panel-tab, #controls, #hud, #bw-gizmo, .bw-handle, .bw-rot-handle, [data-bw-overlay], #bw-topbar, #bw-leftrail, #bw-leftrail-peek, #bw-zoom-pill'
-      )) return;
-      pendingPan = { x: e.clientX, y: e.clientY, ptrId: e.pointerId, stx: tx, sty: ty };
+      if (isChromeTarget(e.target)) return;
+      if (e.button === 1 || (e.button === 0 && effectiveTool() === 'hand')) {
+        pendingPan = { x: e.clientX, y: e.clientY, ptrId: e.pointerId, stx: tx, sty: ty };
+        e.preventDefault();
+        return;
+      }
+      if (e.button === 0 && effectiveTool() === 'move') {
+        pendingMarquee = { x: e.clientX, y: e.clientY, ptrId: e.pointerId, additive: !!e.shiftKey };
+        return;
+      }
     });
     viewport.addEventListener('pointermove', function (e) {
       if (pendingPan && e.pointerId === pendingPan.ptrId && !dragging) {
@@ -256,8 +403,39 @@ export function buildOverviewBootScript(
       tx = stx + (e.clientX - sx);
       ty = sty + (e.clientY - sy);
       apply();
+      return;
+    });
+    viewport.addEventListener('pointermove', function (e) {
+      if (!pendingMarquee || e.pointerId !== pendingMarquee.ptrId) return;
+      var ddx = e.clientX - pendingMarquee.x;
+      var ddy = e.clientY - pendingMarquee.y;
+      if (!marqueeEl && ddx * ddx + ddy * ddy > 9) {
+        marqueeEl = document.createElement('div');
+        marqueeEl.id = 'bw-marquee';
+        document.body.appendChild(marqueeEl);
+        try { viewport.setPointerCapture(e.pointerId); } catch (_) {}
+      }
+      if (!marqueeEl) return;
+      updateMarqueeRect(marqueeEl, { x: pendingMarquee.x, y: pendingMarquee.y }, { x: e.clientX, y: e.clientY });
     });
     viewport.addEventListener('pointerup', function (e) {
+      if (pendingMarquee && e.pointerId === pendingMarquee.ptrId) {
+        var start = { x: pendingMarquee.x, y: pendingMarquee.y };
+        var additive = pendingMarquee.additive;
+        pendingMarquee = null;
+        if (marqueeEl) {
+          finishMarquee(start, { x: e.clientX, y: e.clientY }, additive);
+          marqueeEl.remove();
+          marqueeEl = null;
+          try { viewport.releasePointerCapture(e.pointerId); } catch (_) {}
+        } else if (!additive) {
+          // Plain click on empty canvas (no drag, no shift) → deselect.
+          // Shift is reserved for additive marquee, so keep selection intact.
+          if (typeof window.__bwClearSelection === 'function') {
+            try { window.__bwClearSelection(); } catch (_) {}
+          }
+        }
+      }
       pendingPan = null;
       if (!dragging) return;
       dragging = false;
@@ -265,6 +443,8 @@ export function buildOverviewBootScript(
       try { viewport.releasePointerCapture(e.pointerId); } catch (_) {}
     });
     viewport.addEventListener('pointercancel', function (e) {
+      pendingMarquee = null;
+      if (marqueeEl) { marqueeEl.remove(); marqueeEl = null; }
       pendingPan = null;
       if (!dragging) return;
       dragging = false;

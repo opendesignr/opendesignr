@@ -94,33 +94,93 @@ function parseInnerStyleChunks(inner: string): StyleChunk[] {
   return out;
 }
 
+// Find a top-level JSX attribute named `attrName` whose value is written as
+// `{{ ... }}` (a single JS expression containing an object literal, which is
+// the canonical React inline-style spelling). Returns the offset of the first
+// char INSIDE the inner `{{`, or -1. String-aware: skips over string literals
+// and nested braces/parens/brackets so that a stringified code-preview
+// containing `style={{...}}` inside a children expression (e.g. a CodeBlock's
+// `lines=["...style={{...}}..."]`) is NOT mistaken for the real attribute.
+function findTopLevelObjectAttr(openTag: string, attrName: string): number {
+  let i = 0;
+  // Skip `<TagName` (no attrs can appear before the first whitespace).
+  if (openTag[0] === "<") i = 1;
+  while (i < openTag.length && /[A-Za-z0-9_.]/.test(openTag[i]!)) i++;
+  let inStr: string | null = null;
+  let esc = false;
+  let depth = 0;
+  for (; i < openTag.length; i++) {
+    const c = openTag[i]!;
+    if (esc) { esc = false; continue; }
+    if (inStr) {
+      if (c === "\\") { esc = true; continue; }
+      if (c === inStr) inStr = null;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") { inStr = c; continue; }
+    if (c === "{" || c === "(" || c === "[") { depth++; continue; }
+    if (c === "}" || c === ")" || c === "]") { depth--; continue; }
+    if (depth !== 0) continue;
+    // At top level of the open tag. Check for attrName as an identifier.
+    if (c === attrName[0] && openTag.slice(i, i + attrName.length) === attrName) {
+      const before = i === 0 ? " " : openTag[i - 1]!;
+      const after = openTag[i + attrName.length] || "";
+      if (/[A-Za-z0-9_]/.test(before)) continue;
+      if (/[A-Za-z0-9_]/.test(after)) continue;
+      let j = i + attrName.length;
+      while (j < openTag.length && /\s/.test(openTag[j]!)) j++;
+      if (openTag[j] !== "=") continue;
+      j++;
+      while (j < openTag.length && /\s/.test(openTag[j]!)) j++;
+      if (openTag[j] === "{" && openTag[j + 1] === "{") return j + 2;
+    }
+  }
+  return -1;
+}
+
+// Given `innerStart` (first char inside a `style={{` or similar `{{`), find
+// the matching `}}` end. Returns the index of the OUTER closing `}` (one past
+// the inner content), or -1 if malformed. String-aware.
+function findObjectAttrEnd(openTag: string, innerStart: number): number {
+  let depth = 2;
+  let inStr: string | null = null;
+  let esc = false;
+  for (let i = innerStart; i < openTag.length; i++) {
+    const c = openTag[i]!;
+    if (esc) { esc = false; continue; }
+    if (inStr) {
+      if (c === "\\") { esc = true; continue; }
+      if (c === inStr) inStr = null;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") { inStr = c; continue; }
+    if (c === "{") depth++;
+    else if (c === "}") {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function appendStyleAttr(openTag: string, styleAttr: string): string {
+  const selfCloseMatch = openTag.match(/\s*\/>$/);
+  if (selfCloseMatch && selfCloseMatch.index !== undefined) {
+    return openTag.slice(0, selfCloseMatch.index) + styleAttr + openTag.slice(selfCloseMatch.index);
+  }
+  if (openTag.endsWith(">")) {
+    return openTag.slice(0, -1) + styleAttr + ">";
+  }
+  return openTag + styleAttr;
+}
+
 function mergeStyleInTag(
   openTag: string,
   styles: Record<string, string>,
 ): string {
-  const styleRe = /\bstyle\s*=\s*\{\{/;
-  const m = openTag.match(styleRe);
-  if (m && m.index !== undefined) {
-    const innerStart = m.index + m[0].length;
-    let depth = 2;
-    let inStr: string | null = null;
-    let esc = false;
-    let innerEnd = -1;
-    for (let i = innerStart; i < openTag.length; i++) {
-      const c = openTag[i]!;
-      if (esc) { esc = false; continue; }
-      if (inStr) {
-        if (c === "\\") { esc = true; continue; }
-        if (c === inStr) inStr = null;
-        continue;
-      }
-      if (c === '"' || c === "'" || c === "`") { inStr = c; continue; }
-      if (c === "{") depth++;
-      else if (c === "}") {
-        depth--;
-        if (depth === 0) { innerEnd = i; break; }
-      }
-    }
+  const innerStart = findTopLevelObjectAttr(openTag, "style");
+  if (innerStart !== -1) {
+    const innerEnd = findObjectAttrEnd(openTag, innerStart);
     if (innerEnd !== -1) {
       const inner = openTag.slice(innerStart, innerEnd - 1);
       // Parse existing entries and drop those whose identifier key collides
@@ -149,15 +209,48 @@ function mergeStyleInTag(
   for (const [k, v] of Object.entries(styles)) {
     parts.push(`${k}: ${quoteValue(v)}`);
   }
-  const styleAttr = ` style={{ ${parts.join(", ")} }}`;
-  const selfCloseMatch = openTag.match(/\s*\/>$/);
-  if (selfCloseMatch && selfCloseMatch.index !== undefined) {
-    return openTag.slice(0, selfCloseMatch.index) + styleAttr + openTag.slice(selfCloseMatch.index);
+  return appendStyleAttr(openTag, ` style={{ ${parts.join(", ")} }}`);
+}
+
+// Find the offset of the first char inside a top-level `attrName={` (single
+// brace form — used for scalar props like `key={expr}`). Returns -1 when the
+// tag has no such attribute at its top attribute level. Same string-aware
+// scan as findTopLevelObjectAttr; required because a children expression
+// (e.g. a CodeBlock that stringifies JSX) may contain `key=` inside a string
+// literal that would fool a naive regex.
+function findTopLevelScalarAttr(openTag: string, attrName: string): number {
+  let i = 0;
+  if (openTag[0] === "<") i = 1;
+  while (i < openTag.length && /[A-Za-z0-9_.]/.test(openTag[i]!)) i++;
+  let inStr: string | null = null;
+  let esc = false;
+  let depth = 0;
+  for (; i < openTag.length; i++) {
+    const c = openTag[i]!;
+    if (esc) { esc = false; continue; }
+    if (inStr) {
+      if (c === "\\") { esc = true; continue; }
+      if (c === inStr) inStr = null;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") { inStr = c; continue; }
+    if (c === "{" || c === "(" || c === "[") { depth++; continue; }
+    if (c === "}" || c === ")" || c === "]") { depth--; continue; }
+    if (depth !== 0) continue;
+    if (c === attrName[0] && openTag.slice(i, i + attrName.length) === attrName) {
+      const before = i === 0 ? " " : openTag[i - 1]!;
+      const after = openTag[i + attrName.length] || "";
+      if (/[A-Za-z0-9_]/.test(before)) continue;
+      if (/[A-Za-z0-9_]/.test(after)) continue;
+      let j = i + attrName.length;
+      while (j < openTag.length && /\s/.test(openTag[j]!)) j++;
+      if (openTag[j] !== "=") continue;
+      j++;
+      while (j < openTag.length && /\s/.test(openTag[j]!)) j++;
+      if (openTag[j] === "{") return j + 1;
+    }
   }
-  if (openTag.endsWith(">")) {
-    return openTag.slice(0, -1) + styleAttr + ">";
-  }
-  return openTag + styleAttr;
+  return -1;
 }
 
 // Extract the expression inside `key={...}` from a JSX opening tag. Balances
@@ -165,9 +258,8 @@ function mergeStyleInTag(
 // the tag has no key prop (e.g. static JSX outside an iteration) — in that
 // case per-key override isn't possible from source alone.
 function extractKeyExpr(openTag: string): string | null {
-  const m = openTag.match(/\bkey\s*=\s*\{/);
-  if (!m || m.index === undefined) return null;
-  const start = m.index + m[0].length;
+  const start = findTopLevelScalarAttr(openTag, "key");
+  if (start === -1) return null;
   let depth = 1;
   let inStr: string | null = null;
   let esc = false;
@@ -214,29 +306,9 @@ function mergeConditionalStyleInTag(
   keyValue: string | number,
 ): string {
   const spread = buildConditionalSpread(keyExpr, keyValue, styles);
-  const styleRe = /\bstyle\s*=\s*\{\{/;
-  const m = openTag.match(styleRe);
-  if (m && m.index !== undefined) {
-    const innerStart = m.index + m[0].length;
-    let depth = 2;
-    let inStr: string | null = null;
-    let esc = false;
-    let innerEnd = -1;
-    for (let i = innerStart; i < openTag.length; i++) {
-      const c = openTag[i]!;
-      if (esc) { esc = false; continue; }
-      if (inStr) {
-        if (c === "\\") { esc = true; continue; }
-        if (c === inStr) inStr = null;
-        continue;
-      }
-      if (c === '"' || c === "'" || c === "`") { inStr = c; continue; }
-      if (c === "{") depth++;
-      else if (c === "}") {
-        depth--;
-        if (depth === 0) { innerEnd = i; break; }
-      }
-    }
+  const innerStart = findTopLevelObjectAttr(openTag, "style");
+  if (innerStart !== -1) {
+    const innerEnd = findObjectAttrEnd(openTag, innerStart);
     if (innerEnd !== -1) {
       const inner = openTag.slice(innerStart, innerEnd - 1);
       const trimmed = inner.replace(/\s+$/, "").replace(/,\s*$/, "");
@@ -249,16 +321,7 @@ function mergeConditionalStyleInTag(
       );
     }
   }
-  // No style prop yet — inject one with just the conditional spread.
-  const styleAttr = ` style={{ ${spread} }}`;
-  const selfCloseMatch = openTag.match(/\s*\/>$/);
-  if (selfCloseMatch && selfCloseMatch.index !== undefined) {
-    return openTag.slice(0, selfCloseMatch.index) + styleAttr + openTag.slice(selfCloseMatch.index);
-  }
-  if (openTag.endsWith(">")) {
-    return openTag.slice(0, -1) + styleAttr + ">";
-  }
-  return openTag + styleAttr;
+  return appendStyleAttr(openTag, ` style={{ ${spread} }}`);
 }
 
 // Append a per-key conditional spread to the element's inline style so only

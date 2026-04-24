@@ -120,27 +120,54 @@ export const OVERVIEW_SELECTION_SOURCE_SCRIPT = String.raw`
     }
 
     // Transient status toast at the top-center (mirrors panel Save status).
+    // Optional opts.actionLabel + opts.onAction render an inline button that
+    // keeps the toast visible for ~5s (used by Undo on save, Redo on revert).
     var toastEl = null, toastTimer = 0;
-    function showToast(msg, tone) {
+    function showToast(msg, tone, opts) {
       if (!toastEl) {
         toastEl = document.createElement('div');
         toastEl.style.cssText =
           'position:fixed;top:60px;left:50%;transform:translateX(-50%);z-index:30;' +
           'padding:8px 14px;border-radius:var(--bw-r-full);font-size:12px;font-weight:600;' +
           'letter-spacing:0.3px;box-shadow:var(--bw-sh-lg);font-family:var(--bw-font-sans);' +
+          'display:flex;align-items:center;gap:10px;' +
           'pointer-events:none;opacity:0;transition:opacity 180ms ease;';
         document.body.appendChild(toastEl);
       }
       toastEl.style.background = tone === 'err' ? 'var(--bw-danger)' : tone === 'ok' ? 'var(--bw-success)' : 'var(--bw-bg-0)';
       toastEl.style.color = tone === 'ok' || tone === 'err' ? '#fff' : 'var(--bw-fg)';
       toastEl.style.border = tone === 'ok' || tone === 'err' ? '0' : '1px solid var(--bw-line)';
-      toastEl.textContent = msg;
+      toastEl.replaceChildren();
+      var label = document.createElement('span');
+      label.textContent = msg;
+      toastEl.appendChild(label);
+      var hasAction = opts && typeof opts.actionLabel === 'string' && opts.actionLabel && typeof opts.onAction === 'function';
+      if (hasAction) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = opts.actionLabel;
+        btn.style.cssText = 'padding:2px 10px;border-radius:var(--bw-r-full);' +
+          'background:rgba(255,255,255,0.18);color:inherit;border:0;font:inherit;' +
+          'cursor:pointer;pointer-events:auto;';
+        btn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          try { opts.onAction(); } finally {
+            if (toastTimer) { clearTimeout(toastTimer); toastTimer = 0; }
+            if (toastEl) toastEl.style.opacity = '0';
+          }
+        });
+        toastEl.appendChild(btn);
+        toastEl.style.pointerEvents = 'auto';
+      } else {
+        toastEl.style.pointerEvents = 'none';
+      }
       toastEl.style.opacity = '1';
       if (toastTimer) clearTimeout(toastTimer);
       toastTimer = setTimeout(function () {
         if (toastEl) toastEl.style.opacity = '0';
-      }, 1400);
+      }, hasAction ? 5000 : 1400);
     }
+    window.__bwShowToast = showToast;
 
     // In-memory clipboard for copy/paste (Cmd+C / Cmd+V). Stores raw JSX
     // snippet fetched from the server so paste can round-trip into any board.

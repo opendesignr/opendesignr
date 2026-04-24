@@ -14,13 +14,14 @@ export const OVERVIEW_PANEL_ASSETS_SCRIPT = String.raw`
     var paneLayersEl = document.getElementById('panel-pane-layers');
     var paneComponentsEl = document.getElementById('panel-pane-components');
     var paneVariablesEl = document.getElementById('panel-pane-variables');
+    var paneHistoryEl = document.getElementById('panel-pane-history');
     function activatePane(name) {
       activePane = name;
       for (var i = 0; i < panelTabs.length; i++) {
         var t = panelTabs[i];
         t.classList.toggle('is-active', t.getAttribute('data-pane') === name);
       }
-      var hideBody = name === 'assets' || name === 'layers' || name === 'components' || name === 'variables';
+      var hideBody = name === 'assets' || name === 'layers' || name === 'components' || name === 'variables' || name === 'history';
       panelBody.classList.toggle('is-hidden', hideBody);
       if (paneAssetsEl) paneAssetsEl.classList.toggle('is-visible', name === 'assets');
       // Layers pane was lifted to #bw-leftrail at boot; keep the legacy class
@@ -31,12 +32,17 @@ export const OVERVIEW_PANEL_ASSETS_SCRIPT = String.raw`
       }
       if (paneComponentsEl) paneComponentsEl.classList.toggle('is-visible', name === 'components');
       if (paneVariablesEl) paneVariablesEl.classList.toggle('is-visible', name === 'variables');
+      if (paneHistoryEl) paneHistoryEl.classList.toggle('is-visible', name === 'history');
       // Always re-render layers — the pane now lives in the leftrail and is
       // always visible, so keep it fresh on any tab switch as well.
       renderLayersPane();
       if (name === 'components') renderComponentsPane();
       if (name === 'variables') renderVariablesPane();
+      if (name === 'history' && typeof window.__bwRenderHistoryPane === 'function') {
+        try { window.__bwRenderHistoryPane(); } catch (_) {}
+      }
     }
+    try { window.__bwActivatePane = activatePane; } catch (_) {}
     for (var ti = 0; ti < panelTabs.length; ti++) {
       (function (tab) {
         tab.addEventListener('click', function () {

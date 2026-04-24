@@ -12,6 +12,14 @@ export interface CaptureOptions {
   motionAt?: MotionAt;
 }
 
+export interface CaptureResult {
+  file: string;
+  contentWidth: number;
+  contentHeight: number;
+  declaredWidth: number;
+  declaredHeight: number;
+}
+
 export interface CatalogEntry {
   loc: string | null;
   tag: string;
@@ -32,7 +40,7 @@ export interface CatalogOptions {
 }
 
 export interface Capturer {
-  capture: (opts: CaptureOptions) => Promise<string>;
+  capture: (opts: CaptureOptions) => Promise<CaptureResult>;
   catalog: (opts: CatalogOptions) => Promise<CatalogEntry[]>;
   close: () => Promise<void>;
 }
@@ -40,7 +48,7 @@ export interface Capturer {
 export async function createCapturer(): Promise<Capturer> {
   const browser: Browser = await chromium.launch();
 
-  async function capture(opts: CaptureOptions): Promise<string> {
+  async function capture(opts: CaptureOptions): Promise<CaptureResult> {
     const scale = Math.max(1, Math.floor(opts.scale));
     const context = await browser.newContext({
       viewport: { width: opts.board.width, height: opts.board.height },
@@ -50,6 +58,16 @@ export async function createCapturer(): Promise<Capturer> {
     const url = `${opts.serverUrl}/?board=${encodeURIComponent(opts.board.name)}&_render=1`;
     await page.goto(url, { waitUntil: "load", timeout: 30_000 });
     await prepareRenderedPage(page, { motionAt: opts.motionAt });
+
+    const measured = await page.evaluate(() => {
+      const root = document.getElementById("root");
+      if (!root) return { cw: 0, ch: 0 };
+      const rect = root.getBoundingClientRect();
+      return {
+        cw: Math.max(root.scrollWidth, Math.ceil(rect.width)),
+        ch: Math.max(root.scrollHeight, Math.ceil(rect.height)),
+      };
+    });
 
     await mkdir(opts.outDir, { recursive: true });
     const suffix = scale > 1 ? `@${scale}x` : "";
@@ -65,7 +83,13 @@ export async function createCapturer(): Promise<Capturer> {
       },
     });
     await context.close();
-    return file;
+    return {
+      file,
+      contentWidth: measured.cw,
+      contentHeight: measured.ch,
+      declaredWidth: opts.board.width,
+      declaredHeight: opts.board.height,
+    };
   }
 
   async function catalog(opts: CatalogOptions): Promise<CatalogEntry[]> {

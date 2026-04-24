@@ -6,6 +6,7 @@ import type {
   Provider,
   ProviderRun,
 } from "../providers/index.js";
+import type { HistoryStore } from "../history/store.js";
 import type { AttachedFile, SelectedElement } from "./types.js";
 import type { Job } from "./job-registry.js";
 import { appendEvent, finishJob } from "./job-registry.js";
@@ -29,6 +30,7 @@ export interface RunJobInput {
   cwd: string;
   provider: Provider;
   serverUrl: string;
+  history?: HistoryStore;
 }
 
 export async function runJob(job: Job, input: RunJobInput): Promise<void> {
@@ -119,6 +121,7 @@ export async function runJob(job: Job, input: RunJobInput): Promise<void> {
       systemAppend: MAIN_SYSTEM_APPEND,
       cwd: input.cwd,
       serverUrl: input.serverUrl,
+      history: input.history,
       reqId,
       label: "main",
       files: input.files,
@@ -175,6 +178,7 @@ export async function runJob(job: Job, input: RunJobInput): Promise<void> {
       systemAppend: REVIEW_SYSTEM_APPEND,
       cwd: input.cwd,
       serverUrl: input.serverUrl,
+      history: input.history,
       reqId,
       label: "review",
       events: {
@@ -242,6 +246,7 @@ export async function runJob(job: Job, input: RunJobInput): Promise<void> {
       systemAppend: FIX_SYSTEM_APPEND,
       cwd: input.cwd,
       serverUrl: input.serverUrl,
+      history: input.history,
       reqId,
       label: "fix",
       events: {
@@ -279,7 +284,7 @@ export async function runJob(job: Job, input: RunJobInput): Promise<void> {
     console.warn(`[chat ${reqId}] fatal:`, message);
     appendEvent(job, "error", { message });
   } finally {
-    console.log(`[chat ${reqId}] done after ${Date.now() - startedAt}ms`);
+    process.stderr.write(`[chat ${reqId}] done after ${Date.now() - startedAt}ms\n`);
     finishJob(job);
   }
 }

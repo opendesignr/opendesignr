@@ -31,15 +31,25 @@ export async function toolRenderBoard(
   const server = await ensureDevServer(cwd);
   const capturer = await ensureCapturer();
   const outDir = resolve(cwd, ".boardwright/mcp-renders");
-  const file = await capturer.capture({
-    serverUrl: server.url,
-    board,
-    outDir,
-    scale,
-  });
+  const { file, contentWidth, contentHeight, declaredWidth, declaredHeight } =
+    await capturer.capture({
+      serverUrl: server.url,
+      board,
+      outDir,
+      scale,
+    });
   const optimized = await optimizeForVision(file);
   const b64 = optimized.data.toString("base64");
   const boardUrl = `${server.url}/?board=${encodeURIComponent(board.name)}`;
+  const overflowY = Math.max(0, contentHeight - declaredHeight);
+  const overflowX = Math.max(0, contentWidth - declaredWidth);
+  const header = `Rendered '${board.name}' at ${declaredWidth}×${declaredHeight} (scale ${scale}x).`;
+  const sizeLine =
+    overflowY > 0 || overflowX > 0
+      ? `Content size: ${contentWidth}×${contentHeight} (overflow +${overflowX}×+${overflowY}px).\n` +
+        `WARNING: content extends ${overflowY}px below / ${overflowX}px past the declared box — screenshot is clipped.\n` +
+        `Fix: trim content, or grow the board — \`boardwright resize ${board.name} ${Math.max(declaredWidth, contentWidth)}x${Math.max(declaredHeight, contentHeight)}\`.`
+      : `Content fits: ${contentWidth}×${contentHeight} within ${declaredWidth}×${declaredHeight}.`;
   return {
     content: [
       {
@@ -49,9 +59,7 @@ export async function toolRenderBoard(
       },
       {
         type: "text",
-        text:
-          `Rendered '${board.name}' at ${board.width}×${board.height} (scale ${scale}x).\n` +
-          `Saved: ${file}\nWatch live: ${boardUrl}`,
+        text: `${header}\n${sizeLine}\nSaved: ${file}\nWatch live: ${boardUrl}`,
       },
     ],
   };

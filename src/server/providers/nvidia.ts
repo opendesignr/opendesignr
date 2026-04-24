@@ -171,6 +171,7 @@ function makeRun(input: ProviderTurnInput): ProviderRun {
       readOnly: input.label === "review",
       editedFiles,
       signal: ac.signal,
+      history: input.history,
     };
 
     gcSessions();

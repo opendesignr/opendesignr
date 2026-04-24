@@ -4,6 +4,7 @@ import { findBoard, loadConfig } from "../../config.js";
 import { methodNotAllowed, readJsonBody, sendJson } from "../http.js";
 import { resolveLocTarget } from "../source-target.js";
 import { patchInlineStyle, patchInlineStyleForKey } from "../style-patch.js";
+import type { HistoryStore } from "../history/store.js";
 import {
   duplicateElement,
   insertElement,
@@ -57,19 +58,41 @@ interface SourceOpPayload {
   wrapperName?: string;
 }
 
-export function installSourceMutationRoutes(app: RouteMount, cwd: string): void {
+export function installSourceMutationRoutes(
+  app: RouteMount,
+  cwd: string,
+  history?: HistoryStore,
+): void {
   app.use("/__boardwright/patch-style", (req, res) =>
-    handlePatchStyleRequest(req, res, cwd),
+    handlePatchStyleRequest(req, res, cwd, history),
   );
   app.use("/__boardwright/source-op", (req, res) =>
-    handleSourceOpRequest(req, res, cwd),
+    handleSourceOpRequest(req, res, cwd, history),
   );
+}
+
+async function writeWithHistory(
+  abs: string,
+  rel: string,
+  content: string,
+  history: HistoryStore | undefined,
+  source: "drag" | "source-op",
+  hintText?: string,
+): Promise<void> {
+  if (history) {
+    await history.snapshotBeforeWrite({ abs, source, hintText });
+  }
+  await writeFile(abs, content, "utf-8");
+  if (history) {
+    await history.pruneFile(rel);
+  }
 }
 
 export async function handlePatchStyleRequest(
   req: IncomingMessage,
   res: ServerResponse,
   cwd: string,
+  history?: HistoryStore,
 ): Promise<void> {
   if (req.method !== "POST") {
     methodNotAllowed(res);
@@ -93,6 +116,14 @@ export async function handlePatchStyleRequest(
       sendJson(res, 400, { ok: false, reason: "every patch needs styles" });
       return;
     }
+    console.log(
+      `[bw] patch-style board=${payload.board} patches=${patches.length}`,
+      patches.map((p) => ({
+        hint: p.hint,
+        instanceKey: p.instanceKey,
+        styles: p.styles,
+      })),
+    );
 
     const groups = new Map<string, FileGroup>();
     for (const p of patches) {
@@ -125,6 +156,7 @@ export async function handlePatchStyleRequest(
           file: g.rel,
         });
         if (!result.changed) {
+          console.log(`[bw] patch-style NO-CHANGE ${g.rel}: ${result.reason}`);
           sendJson(res, 200, {
             ok: false,
             reason: result.reason ?? "no change",
@@ -139,11 +171,14 @@ export async function handlePatchStyleRequest(
 
     const toWrite = [...groups.values()].filter((g) => g.current !== g.original);
     if (toWrite.length === 0) {
+      console.log("[bw] patch-style: no effective change");
       sendJson(res, 200, { ok: false, reason: "no effective change" });
       return;
     }
+    const firstHintText = patches.find((p) => p.hint?.text)?.hint?.text;
     for (const g of toWrite) {
-      await writeFile(g.abs, g.current, "utf-8");
+      await writeWithHistory(g.abs, g.rel, g.current, history, "drag", firstHintText);
+      console.log(`[bw] patch-style wrote ${g.rel} (${g.current.length} bytes)`);
     }
     sendJson(res, 200, {
       ok: true,
@@ -161,6 +196,7 @@ export async function handleSourceOpRequest(
   req: IncomingMessage,
   res: ServerResponse,
   cwd: string,
+  history?: HistoryStore,
 ): Promise<void> {
   if (req.method !== "POST") {
     methodNotAllowed(res);
@@ -208,7 +244,14 @@ export async function handleSourceOpRequest(
       sendJson(res, 200, { ok: false, reason: result.reason ?? "no change" });
       return;
     }
-    await writeFile(srcTarget.abs, result.patched, "utf-8");
+    await writeWithHistory(
+      srcTarget.abs,
+      srcTarget.rel,
+      result.patched,
+      history,
+      "source-op",
+      hint.text,
+    );
     sendJson(res, 200, { ok: true, file: srcTarget.rel });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

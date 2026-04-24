@@ -7,7 +7,8 @@ import { RENDER_EDITOR_SCRIPT } from './render-editor.js';
 
 export const DESIGN_UI_SCRIPT = [
   '(function () {',
-  "  if (window.self !== window.top) return;",
+  "  var __bwWorkspaceFrame = new URLSearchParams(location.search).get('__workspace') === '1';",
+  "  if (window.self !== window.top && !__bwWorkspaceFrame) return;",
   CORE_SCRIPT,
   API_SCRIPT,
   RENDER_INSTALLED_SCRIPT,

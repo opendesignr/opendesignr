@@ -1,9 +1,11 @@
 import type { Provider } from "../providers/index.js";
+import type { HistoryStore } from "../history/store.js";
 
 export interface ChatContext {
   cwd: string;
   provider: Provider;
   getServerUrl: () => string;
+  history?: HistoryStore;
 }
 
 export interface SelectedElement {

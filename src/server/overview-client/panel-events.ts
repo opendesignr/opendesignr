@@ -2,7 +2,6 @@ export const OVERVIEW_PANEL_EVENTS_SCRIPT = String.raw`
     function renderPanel() {
       panelBody.replaceChildren();
       panelBody.appendChild(makeEl('h3', null, 'Controls'));
-      panelBody.appendChild(pickButton());
 
       if (tweakTarget) {
         var t = tweakTarget;
@@ -150,66 +149,26 @@ export const OVERVIEW_PANEL_EVENTS_SCRIPT = String.raw`
           'transition:background var(--bw-dur-fast) var(--bw-ease);';
         saveBtn.onmouseenter = function () { if (!saveBtn.disabled) saveBtn.style.background = 'var(--bw-accent-hover)'; };
         saveBtn.onmouseleave = function () { saveBtn.style.background = 'var(--bw-accent)'; };
-        var doSave = async function () {
-          var t = tweakTarget;
-          if (!t) return;
-          var diff = {};
-          var anyChange = false;
-          for (var k in t.current) {
-            if (String(t.current[k]) !== String(t.initial[k])) {
-              diff[k] = String(t.current[k]);
-              anyChange = true;
-            }
-          }
-          if (!anyChange) {
-            saveStatus.textContent = 'no changes to save';
-            return;
-          }
+        var setSaveStatus = function (msg, tone) {
+          saveStatus.textContent = msg;
+          saveStatus.style.color =
+            tone === 'ok'  ? 'var(--bw-success)' :
+            tone === 'err' ? 'var(--bw-danger)'  : '';
+        };
+        var doSave = function () {
+          if (!tweakTarget) return;
+          var saver = window.__bwSaveSelection;
+          if (typeof saver !== 'function') return;
           saveBtn.disabled = true;
-          saveStatus.textContent = 'saving…';
-          try {
-            // Build a batch of patches: primary + any Shift-selected
-            // secondaries. Single-element selections still produce a
-            // 1-element patches array so the server path is uniform.
-            var patches = [{
-              hint: buildSaveHint(t),
-              styles: diff,
-              instanceKey: buildInstanceKey(t),
-            }];
-            for (var ap = 0; ap < additionalPicks.length; ap++) {
-              var sec = additionalPicks[ap];
-              patches.push({
-                hint: buildSaveHint(sec),
-                styles: diff,
-                instanceKey: buildInstanceKey(sec),
-              });
-            }
-            var resp = await fetch('/__boardwright/patch-style', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                board: t.info.board,
-                patches: patches,
-              }),
-            });
-            var body = await resp.json();
-            if (body && body.ok) {
-              saveStatus.textContent = '✓ saved to ' + body.file;
-              saveStatus.style.color = 'var(--bw-success)';
-              // Selection is cleared by the soft-reload handler below; no
-              // automatic re-pick (user asked for a clean deselect on save).
-            } else {
-              saveStatus.textContent = '✗ ' + (body && body.reason || 'save failed');
-              saveStatus.style.color = 'var(--bw-danger)';
-            }
-          } catch (e) {
-            saveStatus.textContent = '✗ ' + (e && e.message || 'network error');
-            saveStatus.style.color = 'var(--bw-danger)';
-          } finally {
-            saveBtn.disabled = false;
-          }
+          var p = saver({ via: 'panel', onStatus: setSaveStatus });
+          var done = function () { saveBtn.disabled = false; };
+          if (p && typeof p.then === 'function') p.then(done, done);
+          else done();
         };
         saveBtn.addEventListener('click', doSave);
+        // Override the default __bwTriggerSave (registered in selection-core)
+        // with one that also updates the panel's saveStatus row. When the
+        // panel tears down, selection-core's version stays as the fallback.
         window.__bwTriggerSave = doSave;
         var chatBtn = document.createElement('button');
         chatBtn.textContent = 'Chat';
@@ -274,7 +233,7 @@ export const OVERVIEW_PANEL_EVENTS_SCRIPT = String.raw`
       if (!tweakTarget && boardsWithCtl.length === 0) {
         var note = makeEl('p', 'empty-note');
         note.appendChild(document.createTextNode(
-          'Click the button above, then pick any element in the canvas to get live sliders. ' +
+          'Select any element on the canvas to get live sliders. ' +
           'Power users: declare '
         ));
         note.appendChild(makeEl('code', null, 'window.BOARD_CONTROLS'));

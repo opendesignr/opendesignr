@@ -118,7 +118,7 @@ export function parseNvidiaImageResponse(body: unknown): Buffer {
   if (typeof b.b64_json === "string") return Buffer.from(b.b64_json, "base64");
 
   throw new Error(
-    `invalid NVIDIA response: no base64 payload (keys: ${Object.keys(b).join(", ") || "none"})`,
+    `invalid NVIDIA response: no base64 payload found (keys: ${Object.keys(b).join(", ") || "none"})`,
   );
 }
 

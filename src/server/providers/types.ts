@@ -1,3 +1,5 @@
+import type { HistoryStore } from "../history/store.js";
+
 export type ProviderId = "claude" | "codex" | "nvidia" | "opencode";
 
 export interface AttachedFile {
@@ -61,6 +63,7 @@ export interface ProviderTurnInput {
   files?: AttachedFile[];
   askUser?: AskUserFn;
   askUserBatch?: AskUserBatchFn;
+  history?: HistoryStore;
 }
 
 export type NormalizedEvent =

@@ -7,11 +7,11 @@ html, body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
-/* Viewport — offsets reserve room for topbar (44px), leftrail (240px), panel (300px).
+/* Viewport — offsets reserve room for tabs/topbar, app rail, leftrail, panel.
    Body classes collapse these reservations: bw-leftrail-closed, bw-panel-closed. */
 #viewport {
-  position: fixed; top: 44px; left: 240px; right: 300px; bottom: 0;
-  overflow: hidden; cursor: grab;
+  position: fixed; top: 78px; left: calc(var(--bw-app-rail-w) + var(--bw-leftrail-w)); right: 300px; bottom: 0;
+  overflow: hidden; cursor: default;
   background-color: var(--bw-bg-0);
   background-image:
     radial-gradient(circle at 1px 1px, var(--bw-grid-major) 1.25px, transparent 1.75px),
@@ -22,8 +22,10 @@ html, body {
   -webkit-user-select: none;
   transition: left var(--bw-dur-slow) var(--bw-ease), right var(--bw-dur-slow) var(--bw-ease), top var(--bw-dur-slow) var(--bw-ease);
 }
-body.bw-leftrail-closed #viewport { left: 0; }
+body.bw-leftrail-closed #viewport { left: var(--bw-app-rail-w); }
 body.bw-panel-closed #viewport { right: 0; }
+body.bw-workspace-embedded #viewport { top: 44px; }
+body.bw-tool-hand #viewport, #viewport.is-hand-tool { cursor: grab; }
 #viewport.dragging { cursor: grabbing; }
 #viewport.no-grid { background-image: none; }
 /* Rulers live at the viewport's inner edges — the viewport itself is inset, so
@@ -40,12 +42,15 @@ body.bw-rulers-on #viewport { padding: 24px 0 0 24px; box-sizing: border-box; }
   -webkit-user-select: none;
 }
 body.bw-rulers-on #ruler-top, body.bw-rulers-on #ruler-left, body.bw-rulers-on #ruler-corner { display: block; }
-#ruler-top { top: 44px; left: 264px; right: 300px; height: 24px; cursor: ns-resize; transition: left var(--bw-dur-slow) var(--bw-ease), right var(--bw-dur-slow) var(--bw-ease); }
-#ruler-left { top: 68px; left: 240px; bottom: 0; width: 24px; cursor: ew-resize; transition: left var(--bw-dur-slow) var(--bw-ease); }
-#ruler-corner { top: 44px; left: 240px; width: 24px; height: 24px; transition: left var(--bw-dur-slow) var(--bw-ease); }
-body.bw-leftrail-closed #ruler-top { left: 24px; }
-body.bw-leftrail-closed #ruler-left { left: 0; }
-body.bw-leftrail-closed #ruler-corner { left: 0; }
+#ruler-top { top: 78px; left: calc(var(--bw-app-rail-w) + var(--bw-leftrail-w) + 24px); right: 300px; height: 24px; cursor: ns-resize; transition: left var(--bw-dur-slow) var(--bw-ease), right var(--bw-dur-slow) var(--bw-ease); }
+#ruler-left { top: 102px; left: calc(var(--bw-app-rail-w) + var(--bw-leftrail-w)); bottom: 0; width: 24px; cursor: ew-resize; transition: left var(--bw-dur-slow) var(--bw-ease); }
+#ruler-corner { top: 78px; left: calc(var(--bw-app-rail-w) + var(--bw-leftrail-w)); width: 24px; height: 24px; transition: left var(--bw-dur-slow) var(--bw-ease); }
+body.bw-workspace-embedded #ruler-top { top: 44px; }
+body.bw-workspace-embedded #ruler-left { top: 68px; }
+body.bw-workspace-embedded #ruler-corner { top: 44px; }
+body.bw-leftrail-closed #ruler-top { left: calc(var(--bw-app-rail-w) + 24px); }
+body.bw-leftrail-closed #ruler-left { left: var(--bw-app-rail-w); }
+body.bw-leftrail-closed #ruler-corner { left: var(--bw-app-rail-w); }
 body.bw-panel-closed #ruler-top { right: 0; }
 #ruler-top canvas, #ruler-left canvas { display: block; width: 100%; height: 100%; }
 #guide-layer {
@@ -92,7 +97,36 @@ body.bw-panel-closed #ruler-top { right: 0; }
 }
 body.bw-theme-dark .board-frame { box-shadow: 0 6px 22px rgba(0,0,0,0.45), 0 0 0 1px rgba(255,255,255,0.06); }
 .board-frame iframe { display: block; border: 0; background: transparent; pointer-events: none; }
+body.bw-tool-move .board-frame iframe { pointer-events: auto; }
+body.bw-tool-hand .board-frame iframe { pointer-events: none; }
 .board-frame.bw-pick-on iframe { pointer-events: auto; }
+#bw-marquee {
+  position: fixed;
+  z-index: 24;
+  pointer-events: none;
+  box-sizing: border-box;
+  border: 1px solid var(--bw-accent);
+  background: rgba(0, 47, 167, 0.10);
+  box-shadow: 0 0 0 1px rgba(255,255,255,0.45) inset;
+}
+/* Overflow signal — surfaces when a board's rendered content exceeds its
+   declared height (iframes measure themselves and postMessage up). */
+.bw-ofl-line {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  height: 0; border-top: 2px dashed #e1341e;
+  pointer-events: none;
+}
+.bw-ofl-badge {
+  position: absolute; top: 8px; right: 8px;
+  padding: 4px 8px;
+  background: #e1341e; color: #fff;
+  font-family: var(--bw-font-mono);
+  font-size: 11px; font-weight: 600; letter-spacing: 0.2px;
+  border-radius: 4px;
+  box-shadow: 0 1px 4px rgba(225,52,30,0.35);
+  pointer-events: none;
+  white-space: nowrap;
+}
 /* Board label — Figma frame title: small, muted, mono dim suffix. */
 .board-label {
   position: absolute; left: 0;
@@ -113,7 +147,7 @@ body.bw-theme-dark .board-frame { box-shadow: 0 6px 22px rgba(0,0,0,0.45), 0 0 0
 /* HUD — coordinate/scale readout at bottom-left of the viewport. Lives
    above the leftrail so it stays in reach when panning. */
 #hud {
-  position: fixed; bottom: var(--bw-s-3); left: calc(240px + var(--bw-s-3));
+  position: fixed; bottom: var(--bw-s-3); left: calc(var(--bw-app-rail-w) + var(--bw-leftrail-w) + var(--bw-s-3));
   background: rgba(255,253,248,0.82);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
@@ -129,14 +163,14 @@ body.bw-theme-dark .board-frame { box-shadow: 0 6px 22px rgba(0,0,0,0.45), 0 0 0
   box-shadow: var(--bw-sh-sm);
   transition: left var(--bw-dur-slow) var(--bw-ease);
 }
-body.bw-leftrail-closed #hud { left: var(--bw-s-3); }
+body.bw-leftrail-closed #hud { left: calc(var(--bw-app-rail-w) + var(--bw-s-3)); }
 body.bw-theme-dark #hud { background: rgba(23,22,28,0.82); border-color: var(--bw-line); }
 /* Old bottom-center #controls bar retired — its buttons live in #bw-topbar
    (Import/Export/rulers/theme) and #bw-zoom-pill (in/out/fit/reset). The
    container is force-hidden in case some code path still renders it. */
 #controls { display: none !important; }
 #empty-hint {
-  position: fixed; top: 44px; left: 240px; right: 300px; bottom: 0;
+  position: fixed; top: 78px; left: calc(var(--bw-app-rail-w) + var(--bw-leftrail-w)); right: 300px; bottom: 0;
   display: none; align-items: center; justify-content: center;
   font-size: 14px;
   color: var(--bw-fg-muted);
@@ -146,7 +180,8 @@ body.bw-theme-dark #hud { background: rgba(23,22,28,0.82); border-color: var(--b
   z-index: 5;
   transition: left var(--bw-dur-slow) var(--bw-ease), right var(--bw-dur-slow) var(--bw-ease);
 }
-body.bw-leftrail-closed #empty-hint { left: 0; }
+body.bw-workspace-embedded #empty-hint { top: 44px; }
+body.bw-leftrail-closed #empty-hint { left: var(--bw-app-rail-w); }
 body.bw-panel-closed #empty-hint { right: 0; }
 body.bw-empty #empty-hint { display: flex; }
 #empty-hint .bw-empty-inner {
@@ -184,7 +219,7 @@ body.bw-empty #empty-hint { display: flex; }
    translate-behind-the-screen from the old design is gone — it's either
    open or fully hidden to the right. */
 #panel {
-  position: fixed; top: 44px; right: 0; bottom: 0;
+  position: fixed; top: 34px; right: 0; bottom: 0;
   width: 300px;
   background: var(--bw-bg-1);
   border-left: 1px solid var(--bw-line);

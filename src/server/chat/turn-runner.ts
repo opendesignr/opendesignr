@@ -7,6 +7,7 @@ import type {
   AttachedFile,
   TurnUsage,
 } from "../providers/index.js";
+import type { HistoryStore } from "../history/store.js";
 
 export interface TurnOutput {
   sessionId: string | null;
@@ -55,6 +56,7 @@ export interface RunTurnOpts {
   systemAppend: string;
   cwd: string;
   serverUrl: string;
+  history?: HistoryStore;
   reqId: string;
   label: "main" | "review" | "fix";
   files?: AttachedFile[];
@@ -98,6 +100,7 @@ export async function runTurn(opts: RunTurnOpts): Promise<TurnOutput> {
     files: opts.files,
     askUser: opts.askUser,
     askUserBatch: opts.askUserBatch,
+    history: opts.history,
   });
   opts.onRunStart?.(run);
 

@@ -211,6 +211,7 @@ function makeRun(input: ProviderTurnInput): ProviderRun {
       readOnly: input.label === "review",
       editedFiles,
       signal: ac.signal,
+      history: input.history,
     };
 
     gcSessions();
@@ -316,7 +317,9 @@ function makeRun(input: ProviderTurnInput): ProviderRun {
         // kimi-k2.6 requires content to be a string (not null) when tool_calls
         // are present — "thinking" mode rejects null content. It also requires
         // reasoning_content when thinking is enabled.
-        const assistantMsg: ChatCompletionMessageParam = {
+        const assistantMsg: ChatCompletionMessageParam & {
+          reasoning_content?: string;
+        } = {
           role: "assistant",
           content: assistantText || "",
           tool_calls: completedCalls.map((c) => ({
@@ -324,11 +327,8 @@ function makeRun(input: ProviderTurnInput): ProviderRun {
             type: "function" as const,
             function: { name: c.name, arguments: c.args },
           })),
+          ...(reasoningContent ? { reasoning_content: reasoningContent } : {}),
         };
-        if (reasoningContent) {
-          (assistantMsg as unknown as Record<string, unknown>).reasoning_content =
-            reasoningContent;
-        }
         messages.push(assistantMsg);
 
         // Execute each tool call in order, emitting tool_use + tool_result

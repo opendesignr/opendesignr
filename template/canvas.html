@@ -79,6 +79,22 @@
           document.body.style.background = '#ffffff';
           if (hud) hud.style.display = 'none';
         }
+        function reportOverflow(root, name, w, h) {
+          if (!embedded || !window.parent) return;
+          var ch = root.scrollHeight;
+          var cw = root.scrollWidth;
+          try {
+            window.parent.postMessage({
+              __bw: 1,
+              kind: 'overflow',
+              board: name,
+              contentW: cw,
+              contentH: ch,
+              declaredW: w,
+              declaredH: h
+            }, '*');
+          } catch (e) { /* cross-origin — ignore */ }
+        }
         function fit() {
           var root = document.getElementById('root');
           var meta = document.querySelector('meta[name="boardwright:board"]');
@@ -91,6 +107,7 @@
           root.style.height = h + 'px';
           if (embedded) {
             root.style.transform = 'none';
+            reportOverflow(root, name, w, h);
             return;
           }
           var vw = window.innerWidth - 80;

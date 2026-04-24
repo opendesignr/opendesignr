@@ -1,5 +1,9 @@
 import { query, createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
+import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
+import { readFile } from "node:fs/promises";
+import { isAbsolute, resolve as resolvePath } from "node:path";
 import { z } from "zod";
+import type { HistoryStore } from "../history/store.js";
 import { resolveApiKey } from "../../auth/credentials.js";
 import {
   toolGetCurrentSelection,
@@ -22,6 +26,30 @@ import {
   type ProviderTurnInput,
 } from "./types.js";
 
+const STYLES_SHAPE = z.record(z.string(), z.string());
+
+function slug(s: string, i: number): string {
+  const base = s
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9\s-]/g, "")
+    .trim()
+    .replace(/\s+/g, "-")
+    .slice(0, 32);
+  return base || `opt-${i + 1}`;
+}
+
+function slugifyOptions(labels: string[]): Array<{ id: string; label: string }> {
+  const seen = new Set<string>();
+  return labels.map((label, i) => {
+    let id = slug(label, i);
+    let n = 2;
+    while (seen.has(id)) id = `${slug(label, i)}-${n++}`;
+    seen.add(id);
+    return { id, label };
+  });
+}
+
 // In-process MCP server exposing the boardwright selection-aware tools
 // directly to the Claude agent. No subprocess, no stdio, no ensureDevServer
 // round-trip — we ARE the dev-server, so the tools forward straight to the
@@ -33,27 +61,6 @@ function makeBoardwrightMcpServer(
   askUser?: AskUserFn,
   askUserBatch?: AskUserBatchFn,
 ) {
-  const stylesShape = z.record(z.string(), z.string());
-  const slug = (s: string, i: number): string => {
-    const base = s
-      .toLowerCase()
-      .normalize("NFKD")
-      .replace(/[^a-z0-9\s-]/g, "")
-      .trim()
-      .replace(/\s+/g, "-")
-      .slice(0, 32);
-    return base || `opt-${i + 1}`;
-  };
-  const slugifyOptions = (labels: string[]) => {
-    const seen = new Set<string>();
-    return labels.map((label, i) => {
-      let id = slug(label, i);
-      let n = 2;
-      while (seen.has(id)) id = `${slug(label, i)}-${n++}`;
-      seen.add(id);
-      return { id, label };
-    });
-  };
   const toolDefs = [
       tool(
         "pick_option",
@@ -227,7 +234,7 @@ function makeBoardwrightMcpServer(
       tool(
         "patch_selected_style",
         "Merge a style delta into the JSX source of every element currently selected. Atomic. Prefer this over Read+Edit for style tweaks on the current selection.",
-        { styles: stylesShape },
+        { styles: STYLES_SHAPE },
         async (args) =>
           toolPatchSelectedStyle(serverUrl, args as { styles: Record<string, string> }),
       ),
@@ -238,7 +245,7 @@ function makeBoardwrightMcpServer(
           board: z.string(),
           loc: z.string().optional(),
           text: z.string().optional(),
-          styles: stylesShape,
+          styles: STYLES_SHAPE,
         },
         async (args) =>
           toolPatchLoc(serverUrl, args as {
@@ -361,6 +368,28 @@ function makeBoardwrightMcpServer(
   });
 }
 
+// Cached per-job MCP server. Keyed by askUser because each job creates its
+// own askUser closure in job-runner.ts, and all 1-3 turns within a job
+// (main/review/fix) share it. Building once per job instead of per-turn
+// avoids rebuilding all Zod schemas and the 12-tool array each time.
+type BoardwrightMcpServer = ReturnType<typeof makeBoardwrightMcpServer>;
+const mcpServerByAskUser = new WeakMap<AskUserFn, BoardwrightMcpServer>();
+
+function getBoardwrightMcpServer(
+  serverUrl: string,
+  askUser?: AskUserFn,
+  askUserBatch?: AskUserBatchFn,
+): BoardwrightMcpServer {
+  if (!askUser) {
+    return makeBoardwrightMcpServer(serverUrl, askUser, askUserBatch);
+  }
+  const cached = mcpServerByAskUser.get(askUser);
+  if (cached) return cached;
+  const fresh = makeBoardwrightMcpServer(serverUrl, askUser, askUserBatch);
+  mcpServerByAskUser.set(askUser, fresh);
+  return fresh;
+}
+
 // ---------------------------------------------------------------------------
 // SDK cleanup rejection guard
 //
@@ -418,6 +447,89 @@ function isReviewableEdit(filePath: string): boolean {
   );
 }
 
+// Stop-hook that keeps the brainstorm/clarification flow going.
+//
+// Why: when the model fires `mcp__bwc__ask_questions` or `mcp__bwc__pick_option`
+// and receives the user's answer, Sonnet sometimes treats the tool result as a
+// turn boundary and stops — leaving the brainstorm recap + `boardwright add`
+// unwritten. The SKILL.md tells the model "tool results are NOT turn
+// boundaries," but a wording rule in prose is fragile. This hook enforces it at
+// the transport layer: on Stop, we inspect the transcript tail, and if the most
+// recent tool_use was one of the drawer askers, we return `decision: "block"`
+// with a reason that pushes the model to continue.
+//
+// Guards: `stop_hook_active` prevents a loop if the hook fires a second time
+// in the same turn (model is ignoring the nudge — let it stop). Transcript
+// read is best-effort; any IO error falls through to a no-op.
+const BRAINSTORM_ASK_TOOLS = new Set([
+  "mcp__bwc__ask_questions",
+  "mcp__bwc__pick_option",
+]);
+
+const CONTINUE_NUDGE =
+  "You just received the user's answer from a bwc ask tool. This is NOT a turn boundary. Continue the boardwright-brainstorm flow NOW: if more clarifying questions remain, ask the next one; if the brief is complete, write the short recap, get explicit approval, then run `boardwright add` and start editing. Do not end the turn here.";
+
+function makeHistorySnapshotHook(history: HistoryStore, cwd: string): HookCallback {
+  return async (input) => {
+    if (input.hook_event_name !== "PreToolUse") return {};
+    const name = input.tool_name;
+    if (name !== "Write" && name !== "Edit" && name !== "MultiEdit") return {};
+    const fp = (input.tool_input as { file_path?: unknown } | undefined)?.file_path;
+    if (typeof fp !== "string" || !fp) return {};
+    const abs = isAbsolute(fp) ? fp : resolvePath(cwd, fp);
+    try {
+      await history.snapshotBeforeWrite({
+        abs,
+        source: name === "Write" ? "agent-write" : "agent-edit",
+      });
+    } catch (err) {
+      console.warn(
+        "[providers/claude] history snapshot hook failed:",
+        err instanceof Error ? err.message : err,
+      );
+    }
+    return {};
+  };
+}
+
+const brainstormContinueHook: HookCallback = async (input) => {
+  if (input.hook_event_name !== "Stop") return {};
+  if (input.stop_hook_active) return {}; // already nudged this turn
+
+  try {
+    const raw = await readFile(input.transcript_path, "utf-8");
+    const lines = raw.trimEnd().split("\n");
+    // Walk backward through the last ~40 lines looking for the most recent
+    // assistant tool_use block. JSONL entries vary (thinking, text, tool_use,
+    // tool_result on user turns); we want the latest `tool_use`.
+    for (let i = lines.length - 1; i >= Math.max(0, lines.length - 40); i--) {
+      const line = lines[i];
+      if (!line) continue;
+      let entry: unknown;
+      try {
+        entry = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      const content = (entry as { message?: { content?: unknown } })?.message
+        ?.content;
+      if (!Array.isArray(content)) continue;
+      for (let j = content.length - 1; j >= 0; j--) {
+        const block = content[j] as { type?: string; name?: string };
+        if (block?.type !== "tool_use") continue;
+        if (typeof block.name === "string" && BRAINSTORM_ASK_TOOLS.has(block.name)) {
+          return { decision: "block", reason: CONTINUE_NUDGE };
+        }
+        // Most recent tool_use wasn't a bwc asker — don't interfere.
+        return {};
+      }
+    }
+  } catch {
+    /* transcript unreadable; let the stop proceed */
+  }
+  return {};
+};
+
 function makeRun(input: ProviderTurnInput): ProviderRun {
   const startedAt = Date.now();
   let aborted = false;
@@ -435,6 +547,12 @@ function makeRun(input: ProviderTurnInput): ProviderRun {
       cacheCreate: 0,
       peakContext: 0,
     };
+
+    const bwcServer = getBoardwrightMcpServer(
+      input.serverUrl,
+      input.askUser,
+      input.askUserBatch,
+    );
 
     // At most two attempts: original (maybe with resume), then fresh if the
     // resume id turned out to be stale. The inner loop re-enters on retry.
@@ -471,12 +589,21 @@ function makeRun(input: ProviderTurnInput): ProviderRun {
           mcpServers: {
             // key must match the server name used in createSdkMcpServer —
             // tools surface to the model as `mcp__<key>__<tool>`.
-            bwc: makeBoardwrightMcpServer(
-              input.serverUrl,
-              input.askUser,
-              input.askUserBatch,
-            ),
+            bwc: bwcServer,
           },
+          hooks: input.history
+            ? {
+                Stop: [{ hooks: [brainstormContinueHook] }],
+                PreToolUse: [
+                  {
+                    matcher: "Write|Edit|MultiEdit",
+                    hooks: [makeHistorySnapshotHook(input.history, input.cwd)],
+                  },
+                ],
+              }
+            : {
+                Stop: [{ hooks: [brainstormContinueHook] }],
+              },
         },
       });
       interruptHandle = q;
@@ -490,8 +617,8 @@ function makeRun(input: ProviderTurnInput): ProviderRun {
             msg.type === "result" || msg.type === "system"
               ? ` subtype=${(msg as { subtype?: string }).subtype ?? "?"}`
               : "";
-          console.log(
-            `[providers/claude ${input.reqId}] ${input.label} first SDK event after ${firstEventAt - startedAt}ms type=${msg.type}${sub}`,
+          process.stderr.write(
+            `[providers/claude ${input.reqId}] ${input.label} first SDK event after ${firstEventAt - startedAt}ms type=${msg.type}${sub}\n`,
           );
         }
         if (aborted) {
@@ -680,11 +807,11 @@ function makeRun(input: ProviderTurnInput): ProviderRun {
                     (usageTotals.cacheRead + usageTotals.input),
                 )
               : 0;
-          console.log(
+          process.stderr.write(
             `[providers/claude ${input.reqId}] ${input.label} usage: ` +
               `in=${usageTotals.input} out=${usageTotals.output} ` +
               `cache_read=${usageTotals.cacheRead} cache_create=${usageTotals.cacheCreate} ` +
-              `hit=${cacheHitPct}% turns=${msg.num_turns} cost=$${(msg.total_cost_usd ?? 0).toFixed(4)}`,
+              `hit=${cacheHitPct}% turns=${msg.num_turns} cost=$${(msg.total_cost_usd ?? 0).toFixed(4)}\n`,
           );
           yield {
             kind: "result",

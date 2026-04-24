@@ -48,7 +48,7 @@ export async function runRender(opts: RenderOptions): Promise<void> {
   try {
     for (const board of boards) {
       const t0 = Date.now();
-      const file = await capturer.capture({
+      const { file, contentHeight, contentWidth, declaredHeight, declaredWidth } = await capturer.capture({
         serverUrl: server.url,
         board,
         outDir,
@@ -56,8 +56,14 @@ export async function runRender(opts: RenderOptions): Promise<void> {
         motionAt: parseMotionAt(opts.motionAt),
       });
       const ms = Date.now() - t0;
+      const overflowY = Math.max(0, contentHeight - declaredHeight);
+      const overflowX = Math.max(0, contentWidth - declaredWidth);
+      const overflowNote =
+        overflowY > 0 || overflowX > 0
+          ? `  \u001b[33m\u26a0 overflow +${overflowX}\u00d7+${overflowY}px \u2014 screenshot clipped\u001b[0m`
+          : "";
       console.log(
-        `\u001b[32m\u2713\u001b[0m ${board.name} \u2192 ${file} (${ms}ms)`,
+        `\u001b[32m\u2713\u001b[0m ${board.name} \u2192 ${file} (${ms}ms)${overflowNote}`,
       );
     }
   } finally {

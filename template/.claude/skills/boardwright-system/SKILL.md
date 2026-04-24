@@ -115,6 +115,16 @@ boardwright render --motion-at end  # start | end | milliseconds
 
 After rendering, **Read the PNG** so you can see what the user will see. The PNG is the source of truth for "does it match the user's intent."
 
+## Height discipline
+
+Boards have a fixed width and height. Anything taller than the declared `height` is silently clipped in the PNG and in the overview iframe — no error. Always read the render output carefully:
+
+- `render_board` (MCP) prints a `Content size: WxH` line and, on overflow, `WARNING: content extends Npx below the declared height — screenshot is clipped. Fix: …`.
+- `boardwright render` CLI prints the same `⚠ overflow +AxBpx — screenshot clipped` marker next to the board name.
+- The overview draws a red dashed line + `OVERFLOW +Npx` badge on any frame that overflows.
+
+On overflow, either tighten spacing/content or grow the board: `boardwright resize <name> WxNEW_H` (or edit `height` in `boardwright.config.js`). Treat any `+Npx` as a bug, not a rounding artifact.
+
 ## Motion and Lottie
 
 Use `Motion` for native web animation and `Lottie` for `.lottie` / Lottie JSON playback. If the user asks for Lottie, also read the `dotlottie-web` skill.

@@ -3,8 +3,9 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { loadConfig } from "../../config.js";
+import { runAdd } from "../../commands/add.js";
 import { TOKENS_SOURCE_REL } from "../../tokens/sync.js";
-import { readJsonBody, sendJson } from "../http.js";
+import { methodNotAllowed, readJsonBody, sendJson } from "../http.js";
 
 interface RouteMount {
   use(
@@ -40,6 +41,42 @@ export function installProjectDataRoutes(app: RouteMount, cwd: string): void {
   app.use("/__boardwright/components.json", (_req, res) =>
     handleComponents(res, cwd),
   );
+  app.use("/api/boards", (req, res) => handleBoards(req, res, cwd));
+}
+
+async function handleBoards(
+  req: IncomingMessage,
+  res: ServerResponse,
+  cwd: string,
+): Promise<void> {
+  res.setHeader("Cache-Control", "no-store");
+  if (req.method !== "POST") {
+    methodNotAllowed(res, true);
+    return;
+  }
+  try {
+    const payload = await readJsonBody<{
+      name?: string;
+      width?: number;
+      height?: number;
+      from?: string;
+    }>(req);
+    if (!payload.name) {
+      sendJson(res, 400, { ok: false, reason: "missing name" });
+      return;
+    }
+    await runAdd({
+      name: payload.name,
+      width: payload.width,
+      height: payload.height,
+      from: payload.from,
+      cwd,
+    });
+    sendJson(res, 200, { ok: true });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    sendJson(res, 400, { ok: false, reason: msg });
+  }
 }
 
 async function handleTokensSource(

@@ -1,6 +1,7 @@
 export const CHAT_SHELL_SCRIPT = String.raw`
 (function () {
-  if (window.self !== window.top) return;
+  var __bwWorkspaceFrame = new URLSearchParams(location.search).get('__workspace') === '1';
+  if (window.self !== window.top && !__bwWorkspaceFrame) return;
 
   var state = {
     open: false,
@@ -10,7 +11,9 @@ export const CHAT_SHELL_SCRIPT = String.raw`
     fileAttachments: [], // [{ name, path, url, mime, size }] — files added via +/paste/drop
     selectMode: false,
     tweakMode: false,
+    canvasSelectMode: false,
     tweakCallback: null,  // function(picked) called by onClick when tweakMode is on
+    canvasSelectCallback: null, // persistent overview Move-tool selection callback
     activeJobId: null, // server-assigned job id while a job is running (null after 'end'/'error')
     lastSeq: 0,        // highest SSE 'id:' seen — used to resume after F5
     recentJobs: [],    // up to N recent jobIds (oldest→newest) so we can replay transcripts on F5

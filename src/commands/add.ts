@@ -19,13 +19,14 @@ export interface AddOptions {
   width?: number;
   height?: number;
   from?: string;
+  cwd?: string;
 }
 
 const DEFAULT_W = 1200;
 const DEFAULT_H = 630;
 
 export async function runAdd(opts: AddOptions): Promise<void> {
-  const cwd = process.cwd();
+  const cwd = opts.cwd ?? process.cwd();
   validateBoardName(opts.name);
   const cfg = await readConfig(cwd);
   assertNoBoard(cfg, opts.name);

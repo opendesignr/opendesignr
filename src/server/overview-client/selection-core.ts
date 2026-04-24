@@ -39,6 +39,138 @@ export const OVERVIEW_SELECTION_CORE_SCRIPT = String.raw`
       }
       additionalPicks = [];
     }
+    // Re-snapshot the tracked props from the DOM right before saving. The
+    // drag path is supposed to mirror updates into t.current via
+    // applyTransformState, but if anything bypasses that (direct style
+    // writes, gizmo resize in a path we don't track, etc.) the diff would
+    // miss changes. Inline style wins over computed style for transform —
+    // it's the exact string we'd want to write back to JSX.
+    function syncCurrentFromDom(t) {
+      if (!t || !t.element || !t.current) return;
+      var el = t.element;
+      var view = el.ownerDocument && el.ownerDocument.defaultView;
+      var cs = view && view.getComputedStyle ? view.getComputedStyle(el) : null;
+      if (!cs) return;
+      var inlineTx = el.style && el.style.transform;
+      t.current.transform = (inlineTx && String(inlineTx).trim()) || cs.transform || 'none';
+      if (el.style && el.style.width)  t.current.width  = el.style.width;
+      if (el.style && el.style.height) t.current.height = el.style.height;
+    }
+    window.__bwSyncCurrentFromDom = syncCurrentFromDom;
+
+    // Single source of truth for save. Called from:
+    //   - panel Save button (doSave in panel-events.ts) — passes onStatus
+    //   - deselect / selection-switch auto-save — no callback
+    //   - Cmd+S shortcut via __bwTriggerSave
+    // Captures tweakTarget + additionalPicks synchronously, does the diff,
+    // fires patch-style fetch, surfaces result via showToast (and onStatus
+    // when the panel is still mounted).
+    function saveSelection(opts) {
+      opts = opts || {};
+      var via = opts.via || 'auto';
+      var t = tweakTarget;
+      if (!t) return Promise.resolve({ ok: false, reason: 'no target' });
+      syncCurrentFromDom(t);
+      var diff = {};
+      var anyChange = false;
+      for (var k in t.current) {
+        if (String(t.current[k]) !== String(t.initial[k])) {
+          diff[k] = String(t.current[k]);
+          anyChange = true;
+        }
+      }
+      try {
+        console.info('[bw] save snapshot', {
+          via: via,
+          initial_tx: t.initial && t.initial.transform,
+          current_tx: t.current && t.current.transform,
+          diff: diff,
+          anyChange: anyChange,
+          instanceKey: buildInstanceKey(t),
+          overrideInstance: !!t.overrideInstance,
+          loc: t.info && t.info.loc,
+          callerLoc: t.info && t.info.callerLoc,
+        });
+      } catch (_) {}
+      if (!anyChange) {
+        if (opts.onStatus) opts.onStatus('no changes to save', 'muted');
+        return Promise.resolve({ ok: false, reason: 'no changes' });
+      }
+      var patches = [{
+        hint: buildSaveHint(t),
+        styles: diff,
+        instanceKey: buildInstanceKey(t),
+      }];
+      for (var ap = 0; ap < additionalPicks.length; ap++) {
+        var sec = additionalPicks[ap];
+        patches.push({
+          hint: buildSaveHint(sec),
+          styles: diff,
+          instanceKey: buildInstanceKey(sec),
+        });
+      }
+      var board = t.info && t.info.board;
+      try { console.info('[bw] save posting', { board: board, patches: patches }); } catch (_) {}
+      if (opts.onStatus) opts.onStatus('saving…', 'muted');
+      return fetch('/__boardwright/patch-style', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ board: board, patches: patches }),
+      }).then(function (resp) {
+        return resp.json().then(function (body) { return { status: resp.status, body: body }; });
+      }).then(function (r) {
+        var body = r.body || {};
+        try { console.info('[bw] save response', { status: r.status, body: body }); } catch (_) {}
+        if (body.ok) {
+          var savedFile = body.file || null;
+          window.__bwLastSavedFile = savedFile;
+          window.__bwLastSavedAt = Date.now();
+          if (typeof window.__bwHistoryResetCursor === 'function') {
+            try { window.__bwHistoryResetCursor(savedFile); } catch (_) {}
+          }
+          try {
+            showToast('✓ Saved · ' + (savedFile || ''), 'ok', {
+              actionLabel: 'Undo',
+              onAction: function () {
+                if (typeof window.__bwRevertLastSavedFile === 'function') {
+                  window.__bwRevertLastSavedFile();
+                }
+              },
+            });
+          } catch (_) {}
+          if (opts.onStatus) opts.onStatus('✓ saved to ' + (savedFile || ''), 'ok');
+        } else {
+          var reason = body.reason || 'save failed';
+          try { showToast('✗ ' + reason, 'err'); } catch (_) {}
+          if (opts.onStatus) opts.onStatus('✗ ' + reason, 'err');
+        }
+        return body;
+      }).catch(function (e) {
+        var msg = (e && e.message) || 'network error';
+        try { console.warn('[bw] save network error', e); } catch (_) {}
+        try { showToast('✗ ' + msg, 'err'); } catch (_) {}
+        if (opts.onStatus) opts.onStatus('✗ ' + msg, 'err');
+        return { ok: false, reason: msg };
+      });
+    }
+    function autoSaveCurrent() { saveSelection({ via: 'auto' }); }
+    window.__bwSaveSelection = saveSelection;
+
+    function clearSelection() {
+      if (tweakTarget) {
+        // Auto-save any pending diffs BEFORE we tear down tweakTarget.
+        try { autoSaveCurrent(); } catch (_) {}
+        try { if (typeof tweakTarget.element.__bwDragCleanup === 'function') tweakTarget.element.__bwDragCleanup(); } catch (_) {}
+        try { if (typeof tweakTarget.element.__bwCtxCleanup === 'function') tweakTarget.element.__bwCtxCleanup(); } catch (_) {}
+        try { if (typeof tweakTarget.element.__bwDblCleanup === 'function') tweakTarget.element.__bwDblCleanup(); } catch (_) {}
+      }
+      clearAllSecondaries();
+      tweakTarget = null;
+      try { destroyGizmo(); } catch (_) {}
+      try { if (window.__bwTweak) window.__bwTweak.clearPin(); } catch (_) {}
+      try { renderPanel(); } catch (_) {}
+      broadcastSelection();
+    }
 
     function currentSelectionPayload() {
       var items = [];
@@ -308,6 +440,15 @@ export const OVERVIEW_SELECTION_CORE_SCRIPT = String.raw`
       // Non-shift click: reset secondary selection before establishing a
       // new primary. Also clears any previous primary's outline setup
       // (if it was re-promoted from secondary).
+      // Auto-save any pending diffs on the outgoing primary before we
+      // overwrite it. autoSaveCurrent captures tweakTarget synchronously;
+      // safe to fire-and-forget even though we reassign tweakTarget below.
+      if (tweakTarget && tweakTarget.element !== picked.element) {
+        try { autoSaveCurrent(); } catch (_) {}
+        try { if (typeof tweakTarget.element.__bwDragCleanup === 'function') tweakTarget.element.__bwDragCleanup(); } catch (_) {}
+        try { if (typeof tweakTarget.element.__bwCtxCleanup === 'function') tweakTarget.element.__bwCtxCleanup(); } catch (_) {}
+        try { if (typeof tweakTarget.element.__bwDblCleanup === 'function') tweakTarget.element.__bwDblCleanup(); } catch (_) {}
+      }
       clearAllSecondaries();
       var el = picked.element;
       var cs = el.ownerDocument.defaultView.getComputedStyle(el);
@@ -388,5 +529,14 @@ export const OVERVIEW_SELECTION_CORE_SCRIPT = String.raw`
       t.element.style.transform = composed;
       t.current.transform = composed || 'none';
     }
+
+    window.__bwOnElementPicked = onElementPicked;
+    window.__bwClearSelection = clearSelection;
+    window.__bwHasSelection = function () { return !!tweakTarget || additionalPicks.length > 0; };
+    // Point Cmd+S / command-palette at the unified saver. panel-events.ts
+    // reassigns this to its own doSave (with saveStatus updates) when the
+    // panel is mounted; this registration is the panel-less fallback so
+    // Cmd+S works on a target that has no open Controls panel.
+    window.__bwTriggerSave = function () { return saveSelection({ via: 'trigger' }); };
 
 `;

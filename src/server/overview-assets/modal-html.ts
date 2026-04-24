@@ -1,4 +1,26 @@
 export const IMPORT_MODAL_HTML = String.raw`
+<div id="board-modal" hidden>
+  <div class="bw-modal-backdrop"></div>
+  <div class="bw-modal-card">
+    <h3>New Board</h3>
+    <p class="bw-modal-hint">Create a blank board or duplicate an existing one in this project.</p>
+    <div class="bw-modal-row">
+      <label>Name <input id="board-name" type="text" placeholder="launch-card" autocomplete="off" /></label>
+      <label>From <select id="board-from"><option value="">Blank</option></select></label>
+    </div>
+    <div class="bw-modal-row">
+      <label>Width <input id="board-width" type="number" value="1200" min="1" max="10000" /></label>
+      <label>Height <input id="board-height" type="number" value="630" min="1" max="10000" /></label>
+    </div>
+    <div class="bw-modal-error" id="board-error"></div>
+    <div class="bw-modal-actions">
+      <button id="board-cancel" type="button">Cancel</button>
+      <button id="board-submit" class="primary" type="button">Create</button>
+    </div>
+    <div class="bw-modal-loading">Creating board...</div>
+  </div>
+</div>
+
 <div id="import-modal" hidden>
   <div class="bw-modal-backdrop"></div>
   <div class="bw-modal-card">

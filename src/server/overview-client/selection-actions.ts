@@ -235,24 +235,47 @@ export const OVERVIEW_SELECTION_ACTIONS_SCRIPT = String.raw`
     }
 
     function attachDragHandlers(el) {
+      // Two-phase drag: "armed" on pointerdown, "dragging" only after the
+      // pointer crosses a small movement threshold. Without this, the
+      // pointerdown listener would stopPropagation on every click inside the
+      // selected element — which means clicking a child to re-select it (or
+      // clicking the parent to deselect) silently ate the event and the
+      // doc-level selection handler never saw it. Figma has the same model.
+      var armed = false;
       var dragging = false;
+      var armedPointerId = null;
       var startX = 0, startY = 0, startDx = 0, startDy = 0;
       var prevCursor = el.style.cursor;
       el.style.cursor = 'move';
+      var DRAG_THRESHOLD_SQ = 16; // 4px
 
       function onDown(e) {
         if (!tweakTarget || tweakTarget.element !== el) return;
-        dragging = true;
+        if (e.button !== 0) return;
+        armed = true;
+        dragging = false;
+        armedPointerId = e.pointerId;
         startX = e.clientX;
         startY = e.clientY;
         startDx = tweakTarget.dx;
         startDy = tweakTarget.dy;
-        e.preventDefault();
-        e.stopPropagation();
-        try { el.setPointerCapture(e.pointerId); } catch (_) {}
+        // Do NOT preventDefault / stopPropagation here. If this ends up being
+        // a click (pointer doesn't move), we want the click to bubble to the
+        // doc-level selection handler so children can be re-selected and the
+        // parent gets re-picked cleanly.
       }
       function onMove(e) {
-        if (!dragging || !tweakTarget) return;
+        if (!tweakTarget) return;
+        if (!dragging) {
+          if (!armed || e.pointerId !== armedPointerId) return;
+          var ddx = e.clientX - startX;
+          var ddy = e.clientY - startY;
+          if (ddx * ddx + ddy * ddy < DRAG_THRESHOLD_SQ) return;
+          dragging = true;
+          try { el.setPointerCapture(armedPointerId); } catch (_) {}
+        }
+        e.preventDefault();
+        e.stopPropagation();
         // Iframe-local coordinates — already board-native.
         var rawDx = e.clientX - startX;
         var rawDy = e.clientY - startY;
@@ -289,11 +312,16 @@ export const OVERVIEW_SELECTION_ACTIONS_SCRIPT = String.raw`
         syncTranslateInputs();
       }
       function onUp(e) {
-        if (!dragging) return;
+        if (!armed && !dragging) return;
+        var wasDragging = dragging;
+        armed = false;
         dragging = false;
+        armedPointerId = null;
         clearGuides();
-        try { el.releasePointerCapture(e.pointerId); } catch (_) {}
-        if (typeof window.__bwCommitHistory === 'function') window.__bwCommitHistory();
+        if (wasDragging) {
+          try { el.releasePointerCapture(e.pointerId); } catch (_) {}
+          if (typeof window.__bwCommitHistory === 'function') window.__bwCommitHistory();
+        }
       }
 
       el.addEventListener('pointerdown', onDown);

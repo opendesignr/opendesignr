@@ -34,11 +34,32 @@ boardwright serve         # http://localhost:8765
 
 Edit `boards/hello.jsx`. The browser reloads within ~100 ms.
 
+## Boardwright Home
+
+Use the local home dashboard when you want one place for every canvas:
+
+```bash
+boardwright home          # http://localhost:8765
+```
+
+Home is global to your machine, not tied to the directory where you run it.
+It stores its project registry at `~/.boardwright/workspace.json`. New managed
+projects created from Home or `boardwright projects create` live under
+`~/Boardwright/<project-slug>/`; linked projects stay in their existing folders.
+
 ## Commands
 
 ```bash
 boardwright init [dir]              # scaffold template into dir (default: .)
 boardwright init my-canvas --force  # overwrite non-empty dir
+boardwright init my-canvas --no-register
+
+boardwright home                    # local dashboard for all projects
+boardwright projects list           # registered projects
+boardwright projects create "Launch Graphics"
+boardwright projects link /abs/path/to/existing-canvas
+boardwright projects rename launch-graphics "Launch Kit"
+boardwright projects open launch-graphics
 
 boardwright serve                   # dev server @ localhost:8765
 boardwright serve --port 3000
