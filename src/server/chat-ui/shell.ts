@@ -108,19 +108,21 @@ export const CHAT_SHELL_SCRIPT = String.raw`
     'align-items:center;justify-content:space-between;'
   );
   var title = el('div',
-    'display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600;letter-spacing:-0.1px;'
+    'display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600;letter-spacing:-0.1px;' +
+    'min-width:0;flex:1 1 auto;'
   );
   var dot = el('span',
     'width:8px;height:8px;border-radius:var(--bw-r-full);background:var(--bw-accent);' +
-    'box-shadow:0 0 0 3px var(--bw-accent-soft);'
+    'box-shadow:0 0 0 3px var(--bw-accent-soft);flex:0 0 auto;'
   );
   title.appendChild(dot);
-  var titleLabel = document.createTextNode('Boardwright');
+  var titleLabel = el('span', 'flex:0 0 auto;', 'Boardwright');
   title.appendChild(titleLabel);
   var providerBadge = el('span',
     'font-size:10.5px;font-weight:600;letter-spacing:0.5px;text-transform:uppercase;' +
     'color:var(--bw-fg-subtle);background:var(--bw-bg-2);border:1px solid var(--bw-line-subtle);' +
-    'padding:2px 7px;border-radius:var(--bw-r-full);font-family:var(--bw-font-mono);user-select:none;',
+    'padding:2px 7px;border-radius:var(--bw-r-full);font-family:var(--bw-font-mono);user-select:none;' +
+    'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto;',
     '…'
   );
   title.appendChild(providerBadge);
@@ -251,11 +253,12 @@ export const CHAT_SHELL_SCRIPT = String.raw`
   };
   document.addEventListener('click', function () { providerMenu.style.display = 'none'; });
   loadProviderState();
-  var actions = el('div', 'display:flex;align-items:center;gap:var(--bw-s-2);');
+  var actions = el('div', 'display:flex;align-items:center;gap:var(--bw-s-2);flex:0 0 auto;');
   var newChatBtn = el('div',
     'cursor:pointer;color:var(--bw-fg-subtle);font-size:12.5px;font-weight:600;' +
     'letter-spacing:0.2px;padding:4px 10px;border:1px solid var(--bw-line);' +
     'border-radius:var(--bw-r-md);background:var(--bw-bg-2);user-select:none;' +
+    'white-space:nowrap;' +
     'transition:color var(--bw-dur-fast) var(--bw-ease),' +
               'border-color var(--bw-dur-fast) var(--bw-ease),' +
               'background var(--bw-dur-fast) var(--bw-ease);',
