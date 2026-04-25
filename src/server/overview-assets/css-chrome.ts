@@ -452,14 +452,14 @@ body.bw-theme-dark .bw-lr-row.is-active { color: #8AA0FF; }
   font-style: italic;
 }
 
-/* Layers pane was hidden by .is-visible gating in the right-panel design;
-   when DOM-moved into the leftrail, force it to flex in place. */
+/* Layers pane in the leftrail (its own dedicated bw-left-layers section)
+   fills full available height. */
 #bw-leftrail #panel-pane-layers,
 #bw-leftrail #panel-pane-layers.is-visible {
   display: flex !important;
   flex: 1 1 auto !important;
   min-height: 0 !important;
-  padding: 4px 4px 8px !important;
+  padding: 0 !important;
 }
 #bw-leftrail #panel-pane-assets,
 #bw-leftrail #panel-pane-assets.is-visible,
@@ -470,78 +470,10 @@ body.bw-theme-dark .bw-lr-row.is-active { color: #8AA0FF; }
   min-height: 0 !important;
   padding: 8px !important;
 }
-/* Figma-style layers tree inside the leftrail: tighter rows, monospace
-   tag with soft background, chevron subtle, icon-stub in accent-muted. */
-#bw-leftrail #panel-pane-layers .bw-layer-board {
-  padding: 10px var(--bw-s-3) 4px;
-  font-size: 9.5px;
-  font-weight: 600;
-  letter-spacing: 1.4px;
-  text-transform: uppercase;
-  color: var(--bw-fg-subtle);
-  border-top: 0;
-  margin-top: 4px;
-  font-family: var(--bw-font-sans);
-  background: transparent;
-}
-#bw-leftrail #panel-pane-layers .bw-layer-row {
-  padding: 3px 8px;
-  font-size: 11.5px;
-  gap: 4px;
-  font-family: var(--bw-font-sans);
-  border-radius: 3px;
-}
-#bw-leftrail #panel-pane-layers .bw-layer-row.is-selected {
-  background: var(--bw-accent-soft);
-  color: var(--bw-accent);
-  font-weight: 500;
-}
-body.bw-theme-dark #bw-leftrail #panel-pane-layers .bw-layer-row.is-selected {
-  color: #8AA0FF;
-}
-#bw-leftrail #panel-pane-layers .bw-layer-chev {
-  color: var(--bw-fg-subtle);
-  opacity: 0.65;
-  font-size: 10px;
-}
-#bw-leftrail #panel-pane-layers .bw-layer-tag {
-  color: var(--bw-fg-muted);
-  font-family: var(--bw-font-mono);
-  font-size: 10.5px;
-  padding: 0 3px;
-  border-radius: 2px;
-  background: var(--bw-bg-2);
-  letter-spacing: 0.2px;
-}
-#bw-leftrail #panel-pane-layers .bw-layer-row.is-selected .bw-layer-tag {
-  background: rgba(30,64,240,0.12);
-  color: var(--bw-accent);
-}
-body.bw-theme-dark #bw-leftrail #panel-pane-layers .bw-layer-row.is-selected .bw-layer-tag {
-  color: #8AA0FF;
-}
-#bw-leftrail #panel-pane-layers .bw-layer-text {
-  font-style: normal;
-  color: var(--bw-fg-subtle);
-  font-size: 11px;
-}
-#bw-leftrail #panel-pane-layers .bw-layer-indent {
-  color: var(--bw-fg-subtle);
-  opacity: 0.28;
-  font-size: 9px;
-}
-#bw-leftrail #panel-pane-layers .bw-layer-empty {
-  padding: 24px 14px;
-  color: var(--bw-fg-subtle);
-  font-size: 11.5px;
-  font-style: italic;
-  text-align: center;
-  line-height: 1.5;
-}
-#bw-leftrail #panel-pane-layers .bw-layer-more {
-  padding: 6px 10px;
-  color: var(--bw-fg-subtle);
-  font-size: 10.5px;
+#bw-left-layers .bw-lr-layers-mount {
+  flex: 1 1 auto;
+  display: flex;
+  min-height: 0;
 }
 
 /* Peek button — 36x36 floating square, only visible when leftrail closed.

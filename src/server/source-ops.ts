@@ -322,3 +322,156 @@ export function replaceElementChildren(
   const after = src.slice(closeTagStart);
   return { patched: before + imgTag + after, changed: true };
 }
+
+// Find an existing attribute span on the opening tag. Returns the offsets of
+// the leading whitespace + name + (optional) value, ready to be cut/replaced.
+// Returns null if the attribute is not present. Handles double/single quoted
+// values and balanced `{...}` expressions; bare/boolean attributes have no
+// `=` portion. The scan is bounded to the opening tag (openStart..openEnd).
+function findAttributeSpan(
+  src: string,
+  openStart: number,
+  openEnd: number,
+  attrName: string,
+): { start: number; end: number; hasValue: boolean } | null {
+  const nameMatch = src.slice(openStart + 1).match(/^[A-Za-z][A-Za-z0-9_.-]*/);
+  if (!nameMatch) return null;
+  let i = openStart + 1 + nameMatch[0].length;
+  while (i < openEnd) {
+    while (i < openEnd && /\s/.test(src[i]!)) i++;
+    if (i >= openEnd) break;
+    if (src[i] === "/" || src[i] === ">") break;
+    const attrStart = i;
+    let lead = attrStart;
+    while (lead > openStart + 1 && /\s/.test(src[lead - 1]!)) lead--;
+    const nameRe = /[A-Za-z_][A-Za-z0-9_.:-]*/y;
+    nameRe.lastIndex = i;
+    const m = nameRe.exec(src);
+    if (!m) {
+      i++;
+      continue;
+    }
+    const thisName = m[0];
+    i = nameRe.lastIndex;
+    let hasValue = false;
+    if (src[i] === "=") {
+      hasValue = true;
+      i++;
+      const q = src[i];
+      if (q === '"' || q === "'") {
+        i++;
+        while (i < openEnd && src[i] !== q) i++;
+        if (i < openEnd) i++;
+      } else if (q === "{") {
+        let depth = 1;
+        i++;
+        let inStr: string | null = null;
+        let esc = false;
+        while (i < openEnd && depth > 0) {
+          const c = src[i]!;
+          if (esc) {
+            esc = false;
+            i++;
+            continue;
+          }
+          if (inStr) {
+            if (c === "\\") esc = true;
+            else if (c === inStr) inStr = null;
+            i++;
+            continue;
+          }
+          if (c === '"' || c === "'" || c === "`") inStr = c;
+          else if (c === "{") depth++;
+          else if (c === "}") depth--;
+          i++;
+        }
+      } else {
+        while (i < openEnd && !/[\s/>]/.test(src[i]!)) i++;
+      }
+    }
+    if (thisName === attrName) {
+      return { start: lead, end: i, hasValue };
+    }
+  }
+  return null;
+}
+
+function escapeAttrValue(v: string): string {
+  return v.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+}
+
+// Set, remove, or toggle an attribute on a JSX opening tag. Pass `value=true`
+// for a bare boolean attribute (`data-bw-hidden`), `value=false|null` to
+// remove, or a string for `name="escaped"`. Number values are stringified.
+export function setElementAttr(
+  src: string,
+  hint: RangeHint,
+  attrName: string,
+  value: string | boolean | number | null,
+): OpResult {
+  if (!/^[A-Za-z_][A-Za-z0-9_.:-]*$/.test(attrName)) {
+    return { patched: src, changed: false, reason: "invalid attribute name" };
+  }
+  const { range, reason } = findElementRange(src, hint);
+  if (!range) return { patched: src, changed: false, reason };
+  const existing = findAttributeSpan(src, range.openStart, range.openEnd, attrName);
+
+  const remove = value === false || value === null;
+  const isBoolean = value === true;
+  const stringValue =
+    typeof value === "number" ? String(value) : typeof value === "string" ? value : "";
+
+  if (existing) {
+    if (remove) {
+      return {
+        patched: src.slice(0, existing.start) + src.slice(existing.end),
+        changed: true,
+      };
+    }
+    const replacement = isBoolean
+      ? " " + attrName
+      : ` ${attrName}="${escapeAttrValue(stringValue)}"`;
+    return {
+      patched: src.slice(0, existing.start) + replacement + src.slice(existing.end),
+      changed: true,
+    };
+  }
+
+  if (remove) return { patched: src, changed: false, reason: "attribute already absent" };
+
+  // Insert just before the closing `>` or `/>`. Strip trailing whitespace
+  // before the close so repeated edits don't accrete `<div  attr="x" />`.
+  const insertAt = range.isSelfClosing ? range.openEnd - 1 : range.openEnd;
+  let cut = insertAt;
+  while (cut > range.openStart && /\s/.test(src[cut - 1]!)) cut--;
+  const insertion = isBoolean
+    ? " " + attrName
+    : ` ${attrName}="${escapeAttrValue(stringValue)}"`;
+  const tail = range.isSelfClosing ? " />" : ">";
+  return {
+    patched: src.slice(0, cut) + insertion + tail + src.slice(insertAt + 1),
+    changed: true,
+  };
+}
+
+// Read an attribute's value from an opening tag. Returns null if absent.
+// Used by the source-mutations route to enforce locks.
+export function readElementAttr(
+  src: string,
+  hint: RangeHint,
+  attrName: string,
+): { present: boolean; value: string | null; reason?: string } {
+  const { range, reason } = findElementRange(src, hint);
+  if (!range) return { present: false, value: null, reason };
+  const existing = findAttributeSpan(src, range.openStart, range.openEnd, attrName);
+  if (!existing) return { present: false, value: null };
+  if (!existing.hasValue) return { present: true, value: null };
+  const span = src.slice(existing.start, existing.end);
+  const eq = span.indexOf("=");
+  if (eq === -1) return { present: true, value: null };
+  let raw = span.slice(eq + 1).trim();
+  if ((raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))) {
+    raw = raw.slice(1, -1);
+  }
+  return { present: true, value: raw };
+}

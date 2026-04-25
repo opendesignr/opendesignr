@@ -101,6 +101,10 @@ export function renderOverviewHtml(
         <svg class="bw-app-rail-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4h5v5H4z"/><path d="M11 4h5v5h-5z"/><path d="M4 11h5v5H4z"/><path d="M11 11h5v5h-5z"/></svg>
         <span class="bw-app-rail-label">Assets</span>
       </button>
+      <button class="bw-app-rail-btn" type="button" data-left-pane="layers" title="Layers" aria-label="Layers">
+        <svg class="bw-app-rail-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 6 10 9.5 16.5 6 10 2.5z"/><path d="m3.5 10 6.5 3.5L16.5 10"/><path d="m3.5 14 6.5 3.5L16.5 14"/></svg>
+        <span class="bw-app-rail-label">Layers</span>
+      </button>
       <button class="bw-app-rail-btn" type="button" data-left-pane="find" title="Find" aria-label="Find">
         <svg class="bw-app-rail-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="4.5"/><path d="m12 12 4 4"/></svg>
         <span class="bw-app-rail-label">Find</span>
@@ -138,12 +142,12 @@ export function renderOverviewHtml(
           </div>
           <div class="bw-lr-list" id="bw-lr-videos-list"></div>
         </div>
-        <div class="bw-lr-section bw-lr-section-layers">
-          <div class="bw-lr-section-head">
-            <span class="bw-lr-section-title">Layers</span>
-          </div>
-          <div class="bw-lr-layers-mount" id="bw-lr-layers-mount"></div>
+      </div>
+      <div class="bw-left-pane" id="bw-left-layers">
+        <div class="bw-lr-head">
+          <span class="bw-lr-title">Layers</span>
         </div>
+        <div class="bw-lr-layers-mount" id="bw-lr-layers-mount"></div>
       </div>
       <div class="bw-left-pane" id="bw-left-assets"><div class="bw-left-pane-title">Assets</div><div id="bw-lr-assets-mount"></div></div>
       <div class="bw-left-pane" id="bw-left-variables"><div class="bw-left-pane-title">Variables</div><div id="bw-lr-variables-mount"></div></div>
@@ -403,6 +407,8 @@ export function renderOverviewHtml(
             try { if (window.__bwActivatePane) window.__bwActivatePane(name); } catch (_) {}
           } else if (name === 'files') {
             try { if (window.__bwActivatePane) window.__bwActivatePane('controls'); } catch (_) {}
+          } else if (name === 'layers') {
+            try { if (window.__bwLayersRefresh) window.__bwLayersRefresh({ immediate: true }); } catch (_) {}
           }
         }
         for (var ap = 0; ap < appRailBtns.length; ap++) {
@@ -417,11 +423,11 @@ export function renderOverviewHtml(
         // script tag so it's ready on first render.
         window.__bwOnBoardsChange = function (boards, videos) {
           renderLeftrail(boards, videos || []);
-          // The main script already kicks renderLayersPane on iframe load
-          // and on every activatePane() call; trigger once more here so the
+          // The main script already kicks the layers pane on iframe load and
+          // on every activatePane() call; trigger once more here so the
           // leftrail reflects board-list additions/removals without waiting
           // for a panel switch.
-          try { if (window.__bwRenderLayers) window.__bwRenderLayers(); } catch (_) {}
+          try { if (window.__bwLayersRefresh) window.__bwLayersRefresh(); } catch (_) {}
         };
 
         // Add-board affordance: prefer the native new-board modal; older

@@ -222,7 +222,7 @@ export const OVERVIEW_SELECTION_CORE_SCRIPT = String.raw`
       // Align/distribute toolbar tracks the same state — toggle it whenever
       // the selection changes, independent of the debounced POST below.
       try { updateAlignToolbarVisibility(); } catch (_) {}
-      try { scheduleLayersRefresh(); } catch (_) {}
+      try { if (window.__bwLayersRefresh) window.__bwLayersRefresh(); } catch (_) {}
       if (broadcastTimer) clearTimeout(broadcastTimer);
       broadcastTimer = setTimeout(function () {
         broadcastTimer = null;

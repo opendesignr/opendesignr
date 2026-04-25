@@ -11,8 +11,10 @@ import {
   moveElement,
   pasteElement,
   readElement,
+  readElementAttr,
   removeElement,
   replaceElementText,
+  setElementAttr,
   wrapElement,
   type MovePosition,
   type OpResult,
@@ -47,15 +49,47 @@ interface FileGroup {
   patches: Patch[];
 }
 
+type OpKind =
+  | "remove"
+  | "duplicate"
+  | "read"
+  | "paste"
+  | "wrap"
+  | "move"
+  | "replace-text"
+  | "insert"
+  | "set-attr";
+
 interface SourceOpPayload {
   board?: string;
-  op?: "remove" | "duplicate" | "read" | "paste" | "wrap" | "move" | "replace-text" | "insert";
+  op?: OpKind;
   hint?: { text?: string; loc?: string };
   destHint?: { text?: string; loc?: string };
   position?: MovePosition;
   text?: string;
   snippet?: string;
   wrapperName?: string;
+  attrName?: string;
+  value?: string | boolean | number | null;
+}
+
+interface BulkOpPayload extends SourceOpPayload {
+  ops?: SourceOpPayload[];
+}
+
+interface OpFileGroup {
+  abs: string;
+  rel: string;
+  original: string;
+  current: string;
+  ops: Array<{ op: SourceOpPayload; index: number }>;
+  hintText?: string;
+}
+
+interface PerOpResult {
+  ok: boolean;
+  reason?: string;
+  file?: string;
 }
 
 export function installSourceMutationRoutes(
@@ -144,7 +178,9 @@ export async function handlePatchStyleRequest(
       file: string;
     }> = [];
     for (const g of groups.values()) {
-      const sorted = [...g.patches].sort((a, b) => sortKey(b) - sortKey(a));
+      const sorted = [...g.patches].sort(
+        (a, b) => locSortValue(b.hint?.loc) - locSortValue(a.hint?.loc),
+      );
       for (const p of sorted) {
         const result = p.instanceKey !== undefined && p.instanceKey !== null && p.instanceKey !== ""
           ? patchInlineStyleForKey(g.current, p.hint ?? {}, p.styles ?? {}, p.instanceKey)
@@ -203,60 +239,142 @@ export async function handleSourceOpRequest(
     return;
   }
   try {
-    const payload = await readJsonBody<SourceOpPayload>(req);
-    if (!payload.board || !payload.op) {
+    const payload = await readJsonBody<BulkOpPayload>(req);
+    const isBulk = Array.isArray(payload.ops) && payload.ops.length > 0;
+    const ops: SourceOpPayload[] = isBulk
+      ? payload.ops!.map((o) => ({ ...o, board: o.board ?? payload.board }))
+      : [payload as SourceOpPayload];
+
+    if (!isBulk && (!payload.board || !payload.op)) {
       sendJson(res, 400, { ok: false, reason: "missing board or op" });
       return;
     }
-    const cfg = await loadConfig(cwd);
-    const board = findBoard(cfg, payload.board);
-    if (!board) {
-      sendJson(res, 404, { ok: false, reason: `board "${payload.board}" not found` });
+    if (isBulk && ops.some((o) => !o.board || !o.op)) {
+      sendJson(res, 400, { ok: false, reason: "every op needs board and op" });
       return;
     }
 
-    const hint = payload.hint ?? {};
-    const srcTarget = resolveLocTarget(cwd, board.entry, hint);
-    if (payload.destHint) {
-      const destTarget = resolveLocTarget(cwd, board.entry, payload.destHint);
-      if (
-        (payload.op === "move" || payload.op === "insert") &&
-        destTarget.abs !== srcTarget.abs &&
-        payload.destHint.loc
-      ) {
-        sendJson(res, 400, {
-          ok: false,
-          reason: `cross-file ${payload.op} not supported (src ${srcTarget.rel} → dest ${destTarget.rel})`,
-        });
+    // Read op shortcuts the bulk pipeline.
+    if (!isBulk && payload.op === "read") {
+      const cfg = await loadConfig(cwd);
+      const board = findBoard(cfg, payload.board!);
+      if (!board) {
+        sendJson(res, 404, { ok: false, reason: `board "${payload.board}" not found` });
         return;
       }
-    }
-    const src = await readFile(srcTarget.abs, "utf-8");
-
-    if (payload.op === "read") {
-      const rd = readElement(src, hint);
+      const target = resolveLocTarget(cwd, board.entry, payload.hint ?? {});
+      const src = await readFile(target.abs, "utf-8");
+      const rd = readElement(src, payload.hint ?? {});
       sendJson(res, 200, { ok: !!rd.snippet, snippet: rd.snippet, reason: rd.reason });
       return;
     }
 
-    const result = runSourceOperation(src, hint, payload);
-    if (!result.changed) {
-      sendJson(res, 200, { ok: false, reason: result.reason ?? "no change" });
+    const cfg = await loadConfig(cwd);
+    const fileGroups = new Map<string, OpFileGroup>();
+    const indexedResults: PerOpResult[] = ops.map(() => ({ ok: false }));
+
+    for (let i = 0; i < ops.length; i++) {
+      const op = ops[i]!;
+      const board = findBoard(cfg, op.board!);
+      if (!board) {
+        indexedResults[i] = { ok: false, reason: `board "${op.board}" not found` };
+        continue;
+      }
+      const hint = op.hint ?? {};
+      const srcTarget = resolveLocTarget(cwd, board.entry, hint);
+
+      // Cross-file move/insert is unsupported (mirrors prior behavior).
+      if (op.destHint && (op.op === "move" || op.op === "insert")) {
+        const destTarget = resolveLocTarget(cwd, board.entry, op.destHint);
+        if (destTarget.abs !== srcTarget.abs && op.destHint.loc) {
+          indexedResults[i] = {
+            ok: false,
+            reason: `cross-file ${op.op} not supported (src ${srcTarget.rel} → dest ${destTarget.rel})`,
+          };
+          continue;
+        }
+      }
+
+      let g = fileGroups.get(srcTarget.abs);
+      if (!g) {
+        const original = await readFile(srcTarget.abs, "utf-8");
+        g = {
+          abs: srcTarget.abs,
+          rel: srcTarget.rel,
+          original,
+          current: original,
+          ops: [],
+        };
+        fileGroups.set(srcTarget.abs, g);
+      }
+      if (!g.hintText && hint.text) g.hintText = hint.text;
+      g.ops.push({ op, index: i });
+    }
+
+    // Within a file, apply ops by descending loc so earlier offsets remain
+    // valid after later edits. Ops without a loc (text-only hints) sort last.
+    for (const g of fileGroups.values()) {
+      g.ops.sort((a, b) => locSortValue(b.op.hint?.loc) - locSortValue(a.op.hint?.loc));
+      for (const entry of g.ops) {
+        const op = entry.op;
+        const hint = op.hint ?? {};
+
+        // Lock check: refuse if target carries data-bw-locked, except when
+        // the op itself is unlocking that attribute.
+        const lockState = readElementAttr(g.current, hint, "data-bw-locked");
+        if (lockState.present && !isOpUnlock(op)) {
+          indexedResults[entry.index] = { ok: false, reason: "element is locked", file: g.rel };
+          continue;
+        }
+
+        const result = runSourceOperation(g.current, hint, op);
+        if (!result.changed) {
+          indexedResults[entry.index] = {
+            ok: false,
+            reason: result.reason ?? "no change",
+            file: g.rel,
+          };
+          continue;
+        }
+        g.current = result.patched;
+        indexedResults[entry.index] = { ok: true, file: g.rel };
+      }
+    }
+
+    const toWrite = [...fileGroups.values()].filter((g) => g.current !== g.original);
+    for (const g of toWrite) {
+      await writeWithHistory(g.abs, g.rel, g.current, history, "source-op", g.hintText);
+    }
+
+    if (!isBulk) {
+      const r = indexedResults[0]!;
+      sendJson(res, 200, r.ok ? { ok: true, file: r.file } : { ok: false, reason: r.reason });
       return;
     }
-    await writeWithHistory(
-      srcTarget.abs,
-      srcTarget.rel,
-      result.patched,
-      history,
-      "source-op",
-      hint.text,
-    );
-    sendJson(res, 200, { ok: true, file: srcTarget.rel });
+    sendJson(res, 200, {
+      ok: indexedResults.every((r) => r.ok),
+      results: indexedResults,
+      files: toWrite.map((g) => g.rel),
+    });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     sendJson(res, 500, { ok: false, reason: msg });
   }
+}
+
+function isOpUnlock(op: SourceOpPayload): boolean {
+  return (
+    op.op === "set-attr" &&
+    op.attrName === "data-bw-locked" &&
+    (op.value === false || op.value === null)
+  );
+}
+
+function locSortValue(loc: string | undefined): number {
+  if (!loc) return -1;
+  const m = loc.match(/:(\d+):(\d+)$/);
+  if (!m) return -1;
+  return Number(m[1]) * 10000 + Number(m[2]);
 }
 
 function normalizePatches(payload: PatchStylePayload): Patch[] {
@@ -265,19 +383,15 @@ function normalizePatches(payload: PatchStylePayload): Patch[] {
     : [{ hint: payload.hint, styles: payload.styles, instanceKey: payload.instanceKey }];
 }
 
-function sortKey(p: Patch): number {
-  const loc = p.hint?.loc;
-  if (!loc) return -1;
-  const m = loc.match(/:(\d+):(\d+)$/);
-  if (!m) return -1;
-  return Number(m[1]) * 10000 + Number(m[2]);
-}
-
 function runSourceOperation(
   src: string,
   hint: { text?: string; loc?: string },
   payload: SourceOpPayload,
 ): OpResult {
+  // The single-op endpoint shortcuts read because it returns a snippet
+  // alongside ok. In a bulk batch a read would have nowhere to surface its
+  // payload, so reject explicitly rather than fall through to "unknown op".
+  if (payload.op === "read") return { patched: src, changed: false, reason: "read op not supported in bulk; use the single-op form" };
   if (payload.op === "remove") return removeElement(src, hint);
   if (payload.op === "duplicate") return duplicateElement(src, hint);
   if (payload.op === "paste") return pasteElement(src, hint, payload.snippet ?? "");
@@ -302,6 +416,13 @@ function runSourceOperation(
       return { patched: src, changed: false, reason: "insert requires snippet" };
     }
     return insertElement(src, payload.destHint, payload.position, payload.snippet);
+  }
+  if (payload.op === "set-attr") {
+    if (!payload.attrName || typeof payload.attrName !== "string") {
+      return { patched: src, changed: false, reason: "set-attr requires attrName" };
+    }
+    const v = payload.value === undefined ? null : payload.value;
+    return setElementAttr(src, hint, payload.attrName, v);
   }
   return { patched: src, changed: false, reason: `unknown op "${String(payload.op)}"` };
 }

@@ -640,6 +640,17 @@ function parseBreakpointQuery(url: string): string | null {
   return v && v.length > 0 ? v : null;
 }
 
+// Runtime stylesheet for layer-state attributes. data-bw-hidden hides the
+// element in both editor and render mode (the user marked it hidden — exports
+// should honor that). data-bw-locked draws an editor-only dashed hint.
+function layerStateCss(isRender: boolean): string {
+  const hide = "[data-bw-hidden]{display:none!important}";
+  const lock = isRender
+    ? ""
+    : "[data-bw-locked]{outline:1px dashed rgba(255,200,0,0.45);outline-offset:-1px}";
+  return `<style>${hide}${lock}</style>`;
+}
+
 function renderCanvasHtml(
   template: string,
   cfg: BoardwrightConfig,
@@ -707,7 +718,8 @@ function renderCanvasHtml(
       board.name,
     )}" data-width="${effectiveWidth}" data-height="${effectiveHeight}" />` +
     `<meta name="boardwright:entry" content="${escapeAttr(board.entry)}" />` +
-    bpMeta;
+    bpMeta +
+    layerStateCss(isRender);
   // Render mode (Playwright screenshots, PDF, IR capture) — skip all
   // Boardwright overlays (chat drawer button, asset uploader, HUD, reload
   // SSE) so they don't bleed into the captured output.
@@ -790,7 +802,8 @@ function renderVideoCanvasHtml(
     UI_FONT_HEAD +
     `<meta name="boardwright:video" content="${escapeAttr(video.name)}" data-width="${video.width}" data-height="${video.height}" data-duration="${video.duration}" data-fps="${video.fps ?? 30}" />` +
     `<meta name="boardwright:entry" content="${escapeAttr(video.entry)}" />` +
-    renderMeta;
+    renderMeta +
+    layerStateCss(isRender);
 
   const reload = isRender
     ? ""

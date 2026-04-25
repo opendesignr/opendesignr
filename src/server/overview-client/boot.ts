@@ -114,7 +114,7 @@ export function buildOverviewBootScript(
       iframe.loading = 'eager';
       frame.appendChild(iframe);
       iframe.addEventListener('load', function () {
-        try { if (window.__bwRenderLayers) window.__bwRenderLayers(); } catch (_) {}
+        try { if (window.__bwLayersRefresh) window.__bwLayersRefresh(); } catch (_) {}
         try { if (window.__bwTweak && window.__bwTweak.refreshCanvasSelect) window.__bwTweak.refreshCanvasSelect(); } catch (_) {}
       });
 

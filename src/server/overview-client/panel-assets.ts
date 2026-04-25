@@ -35,7 +35,7 @@ export const OVERVIEW_PANEL_ASSETS_SCRIPT = String.raw`
       if (paneHistoryEl) paneHistoryEl.classList.toggle('is-visible', name === 'history');
       // Always re-render layers — the pane now lives in the leftrail and is
       // always visible, so keep it fresh on any tab switch as well.
-      renderLayersPane();
+      try { if (window.__bwLayersRefresh) window.__bwLayersRefresh(); } catch (_) {}
       if (name === 'components') renderComponentsPane();
       if (name === 'variables') renderVariablesPane();
       if (name === 'history' && typeof window.__bwRenderHistoryPane === 'function') {
