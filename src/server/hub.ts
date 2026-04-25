@@ -667,7 +667,11 @@ async function ensureProjectServer(
   const server = await startDevServer({
     cwd: project.path,
     port: 0,
-    host: "localhost",
+    // 127.0.0.1, not "localhost". Node resolves "localhost" to ::1 first on
+    // dual-stack hosts, and minimal Linux containers (e.g. our Playwright
+    // base) commonly fail listen on ::1 with EADDRINUSE. Pinning IPv4
+    // matches what hub binds on its own listener and is loopback-only either way.
+    host: "127.0.0.1",
     providerId: ctx.getProviderId(),
     providerLockedByCli: ctx.providerLockedByCli,
     projectName: project.name,
