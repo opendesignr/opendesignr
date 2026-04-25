@@ -22,3 +22,6 @@ credentials.json
 .tsbuildinfo
 *.tsbuildinfo
 .cache/
+
+# Per-machine Claude Code overrides — settings.json is shared, .local is yours
+.claude/settings.local.json

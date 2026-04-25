@@ -1,0 +1,79 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__boardwright__render_board",
+      "mcp__boardwright__list_boards",
+      "mcp__boardwright__get_tokens",
+      "mcp__boardwright__get_current_selection",
+      "Bash(npm run build)",
+      "Bash(npm run typecheck)",
+      "Bash(boardwright render *)",
+      "Bash(node /Users/ahmetgul/Documents/github/boardwright/dist/cli.js render *)"
+    ]
+  },
+  "hooks": {
+    "PostCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo '{\"hookSpecificOutput\":{\"hookEventName\":\"PostCompact\",\"additionalContext\":\"Boardwright load-bearing constraints (re-injected after compact): (1) MCP server stdout is sacred — use writeErr / process.stderr.write, never console.log/info/warn. (2) Canvas is zero-build, browser-only — never add bundlers, server-side Babel, or new template/ runtime deps. (3) source-ops.ts and style-patch.ts use text-balancing JSX parsing on purpose — do not introduce an AST library. (4) MCP must be invoked with --cwd; resolve canvas paths from the passed cwd, never process.cwd().\"}}'"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "agent",
+            "if": "Edit(src/mcp/**)",
+            "prompt": "A file under src/mcp/ was just modified via Edit. Run the stdout-sanity audit. The file path is in the hook input JSON: $ARGUMENTS — look for tool_input.file_path. Read /Users/ahmetgul/Documents/github/boardwright/.claude/agents/stdout-sanity.md for the full checklist. Audit ONLY the modified file, not unrelated files. Report violations with file:line. If clean, say 'stdout-sanity: clean' in one line.",
+            "model": "claude-haiku-4-5",
+            "timeout": 45,
+            "statusMessage": "stdout-sanity audit"
+          },
+          {
+            "type": "agent",
+            "if": "Write(src/mcp/**)",
+            "prompt": "A file under src/mcp/ was just created via Write. Run the stdout-sanity audit. The file path is in $ARGUMENTS (tool_input.file_path). Read /Users/ahmetgul/Documents/github/boardwright/.claude/agents/stdout-sanity.md for the checklist. Audit only that file. Report violations or 'stdout-sanity: clean'.",
+            "model": "claude-haiku-4-5",
+            "timeout": 45,
+            "statusMessage": "stdout-sanity audit"
+          },
+          {
+            "type": "agent",
+            "if": "Edit(src/server/{source-ops,style-patch}.ts)",
+            "prompt": "src/server/source-ops.ts or src/server/style-patch.ts was just modified. Run the JSX balance review. File path in $ARGUMENTS (tool_input.file_path). Read /Users/ahmetgul/Documents/github/boardwright/.claude/agents/jsx-balance-reviewer.md for the review checklist. Apply ONLY to the modified file. Report findings or 'jsx-balance: clean'.",
+            "timeout": 90,
+            "statusMessage": "jsx-balance review"
+          },
+          {
+            "type": "agent",
+            "if": "Write(src/server/{source-ops,style-patch}.ts)",
+            "prompt": "src/server/source-ops.ts or src/server/style-patch.ts was just created via Write. Run the JSX balance review. File path in $ARGUMENTS. Read /Users/ahmetgul/Documents/github/boardwright/.claude/agents/jsx-balance-reviewer.md for the checklist. Apply only to the modified file. Report findings or 'jsx-balance: clean'.",
+            "timeout": 90,
+            "statusMessage": "jsx-balance review"
+          },
+          {
+            "type": "agent",
+            "if": "Edit(template/**)",
+            "prompt": "A file under template/ was just modified. Run the zero-build audit. File path in $ARGUMENTS (tool_input.file_path). Read /Users/ahmetgul/Documents/github/boardwright/.claude/agents/zero-build-guard.md for the checklist. Audit ONLY the modified file. Report violations or 'zero-build: clean'.",
+            "model": "claude-haiku-4-5",
+            "timeout": 45,
+            "statusMessage": "zero-build audit"
+          },
+          {
+            "type": "agent",
+            "if": "Write(template/**)",
+            "prompt": "A file under template/ was just created via Write. Run the zero-build audit. File path in $ARGUMENTS. Read /Users/ahmetgul/Documents/github/boardwright/.claude/agents/zero-build-guard.md for the checklist. Audit only the modified file. Report violations or 'zero-build: clean'.",
+            "model": "claude-haiku-4-5",
+            "timeout": 45,
+            "statusMessage": "zero-build audit"
+          }
+        ]
+      }
+    ]
+  }
+}
