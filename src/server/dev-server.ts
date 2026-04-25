@@ -132,6 +132,10 @@ export async function startDevServer(options: {
       "Cache-Control": "no-cache",
       Connection: "keep-alive",
       "Access-Control-Allow-Origin": "*",
+      // Disable buffering at reverse proxies (Cloudflare, nginx, Fly Proxy)
+      // so soft-reload events arrive immediately. Without this, cloud
+      // deployments behind a CDN can buffer the stream for seconds.
+      "X-Accel-Buffering": "no",
     });
     res.write(": connected\n\n");
     const id = nextClientId++;

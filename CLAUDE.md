@@ -105,3 +105,19 @@ All board names must match `/^[a-z][a-z0-9-]*$/` (kebab-case). `toPascalCase` co
 - `strict: true` TypeScript; avoid `any`, prefer narrow types or `unknown` + a type guard.
 - The CLI is one-file-per-subcommand under `src/commands/`. New subcommands: add the handler there, wire it up in `src/cli.ts`.
 - When adding behavior that touches the user's canvas project, resolve paths from the passed-in `cwd` — never from `process.cwd()` directly (the MCP server is often invoked with `--cwd <elsewhere>`).
+
+## Cloud parity rules
+
+The cloud version (`app.boardwright.dev`) is a thin SaaS shell that runs **this exact CLI**, unmodified, inside per-project Fly Machines. Pixel and behavior parity between local `boardwright home` and cloud depend on a small set of env-var seams. Treat these as load-bearing; don't bypass them.
+
+- `BOARDWRIGHT_WORKSPACE_DIR` — overrides `~/.boardwright`. Cloud sets it to `/data/.boardwright` (volume + tmpfs overlay for credentials).
+- `BOARDWRIGHT_PROJECTS_DIR` — overrides `~/Boardwright`. Cloud sets it to `/data/projects` (Fly Volume mount).
+- `BOARDWRIGHT_SERVER_URL` — when an MCP session should reuse the parent's dev server instead of starting its own (already used by `serve` → embedded MCP).
+- `BOARDWRIGHT_MCP_HTTP_PORT` *(Phase 2)* — when set, MCP server uses `StreamableHTTPServerTransport` on this port instead of stdio. Cloud exposes this as `/mcp` per Machine so external Claude Code can drive cloud projects.
+- `BOARDWRIGHT_RENDER_UPLOAD_HOOK` — a script path; if set, `capture.ts` invokes it with the rendered PNG path after each render and waits for exit. Cloud uses this for Tigris S3 upload. Local users never set this.
+- `ANTHROPIC_API_KEY` (and `OPENAI_API_KEY`, `NVIDIA_API_KEY`, `BOARDWRIGHT_OPENCODE_API_KEY`) — env vars take precedence over `credentials.json`. Cloud injects KMS-decrypted keys this way.
+- `HOST=0.0.0.0` — `dev-server.ts` accepts any host string via `server.listen(port, host)`. Browser-side fetches and the SSE EventSource use relative URLs, so the bound host doesn't leak to clients.
+
+**Hard invariant: total OSS-repo changes for cloud parity must stay under ~500 LOC across all phases.** If a cloud capability needs more than that here, it belongs in the cloud-control-plane / cloud-tenant-image private repos instead. Never fork the runtime to "make it cloud-friendly" — fix the env-var seam.
+
+**Don't touch for cloud reasons:** `template/canvas.html` (pinned CDN deps are parity-critical), `src/server/reload-script.ts` (iframe-postMessage protocol), `src/server/bw-runtime.ts` (Babel transform globals), `src/server/dev-server.ts` chokidar/SSE/injection logic. Behavior changes here break local users without warning.
