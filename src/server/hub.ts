@@ -263,6 +263,16 @@ function rewriteProjectResponse(
     .replace(/(["'`])\/api\/export/g, `$1${prefix}/api/export`)
     .replace(/(["'`])\/api\/upload/g, `$1${prefix}/api/upload`)
     .replace(/(["'`])\/\?/g, `$1${prefix}/?`)
+    // canvas.html ships bare relative script srcs (tokens.js, components/*,
+    // boards/*) that resolve against the iframe document URL. Reverse
+    // proxies (Next.js + Clerk) sometimes canonicalize the iframe URL by
+    // dropping the trailing slash before "?", which re-bases relative paths
+    // to /_bw/projects/tokens.js (no UUID) and breaks the in-browser Babel
+    // pipeline. Rewrite these specific srcs to absolute project-prefixed
+    // paths so resolution no longer depends on the iframe URL shape.
+    .replace(/(\bsrc=)(["'])tokens\.js\2/g, `$1$2${prefix}/tokens.js$2`)
+    .replace(/(\bsrc=)(["'])components\//g, `$1$2${prefix}/components/`)
+    .replace(/(\bsrc=)(["'])boards\//g, `$1$2${prefix}/boards/`)
     .replace(/window\.location\.href = '\/'/g, `window.location.href = '${prefix}/'`)
     .replace(/window\.location\.href = "\/"/g, `window.location.href = "${prefix}/"`)
     .replace(/location\.href = '\/'/g, `location.href = '${prefix}/'`)
