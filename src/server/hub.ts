@@ -362,12 +362,18 @@ async function handleProjectsApi(
       return;
     }
     const project = await resolveWorkspaceProject(payload.id);
-    const child = await ensureProjectServer(project, ctx);
+    await ensureProjectServer(project, ctx);
     const cfg = await loadConfig(project.path);
     const first = cfg.boards[0];
+    // Always go through the hub's same-origin /_bw/projects/<id>/... proxy.
+    // The child server binds to 127.0.0.1 inside its (potentially
+    // containerised) host and is unreachable from the user's browser when
+    // boardwright runs behind a reverse proxy (cloud). Same-origin URLs work
+    // in both local and cloud setups.
+    const prefix = `/_bw/projects/${encodeURIComponent(project.id)}`;
     const url = first
-      ? `${child.url}/?board=${encodeURIComponent(first.name)}`
-      : child.url;
+      ? `${prefix}/?board=${encodeURIComponent(first.name)}`
+      : `${prefix}/`;
     sendJson(res, 200, { ok: true, url, board: first?.name ?? null });
     return;
   }
