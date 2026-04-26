@@ -33,6 +33,7 @@ import {
   linkWorkspaceProject,
   readWorkspaceRegistry,
   WORKSPACE_REGISTRY,
+  MANAGED_PROJECTS_ROOT,
   resolveWorkspaceProject,
   unlinkWorkspaceProject,
   updateWorkspaceProject,
@@ -309,7 +310,10 @@ async function handleProjectsApi(
   if (req.method === "GET" && (path === "/" || path === "")) {
     const registry = await readWorkspaceRegistry();
     const projects = await Promise.all(registry.projects.map(projectForApi));
-    sendJson(res, 200, { ok: true, projects });
+    const cloud = process.env.BOARDWRIGHT_CLOUD === "1"
+      ? { used: await countCloudProjects(), limit: CLOUD_PROJECT_LIMIT }
+      : undefined;
+    sendJson(res, 200, { ok: true, projects, ...(cloud ? { cloud } : {}) });
     return;
   }
 
@@ -327,6 +331,10 @@ async function handleProjectsApi(
       sendJson(res, 400, { ok: false, reason: "missing name" });
       return;
     }
+    if (await cloudProjectLimitReached()) {
+      sendJson(res, 402, { ok: false, reason: `Project limit reached (${CLOUD_PROJECT_LIMIT}/${CLOUD_PROJECT_LIMIT}). Free a slot before creating another.` });
+      return;
+    }
     const skipSkills =
       typeof payload.skipSkills === "boolean"
         ? payload.skipSkills
@@ -340,6 +348,10 @@ async function handleProjectsApi(
     const payload = await readJsonBody<{ path?: string }>(req);
     if (!payload.path) {
       sendJson(res, 400, { ok: false, reason: "missing path" });
+      return;
+    }
+    if (await cloudProjectLimitReached()) {
+      sendJson(res, 402, { ok: false, reason: `Project limit reached (${CLOUD_PROJECT_LIMIT}/${CLOUD_PROJECT_LIMIT}). Free a slot before linking another.` });
       return;
     }
     const project = await linkWorkspaceProject(payload.path);
@@ -734,6 +746,22 @@ async function projectForApi(
   return { ...project, exists: await isBoardwrightProject(project.path) };
 }
 
+const CLOUD_PROJECT_LIMIT = 3;
+
+async function countCloudProjects(): Promise<number> {
+  try {
+    const entries = await readdir(MANAGED_PROJECTS_ROOT, { withFileTypes: true });
+    return entries.filter((e) => e.isDirectory() && !e.name.startsWith(".")).length;
+  } catch {
+    return 0;
+  }
+}
+
+async function cloudProjectLimitReached(): Promise<boolean> {
+  if (process.env.BOARDWRIGHT_CLOUD !== "1") return false;
+  return (await countCloudProjects()) >= CLOUD_PROJECT_LIMIT;
+}
+
 function renderHubHtml(ctx?: { cloud: boolean; userId?: string }): string {
   const cloud = !!ctx?.cloud;
   const userId = (ctx?.userId ?? "").replace(/[^a-zA-Z0-9_-]/g, "");
@@ -1025,6 +1053,7 @@ function renderHubHtml(ctx?: { cloud: boolean; userId?: string }): string {
         <input id="search" placeholder="Search projects..." autocomplete="off" />
         <button id="refresh">Refresh</button>
         <button id="show-archived">Show archived</button>
+        <span id="project-quota" class="pill" hidden></span>
       </div>
       <section class="grid" id="projects"></section>
     </main>
@@ -1174,6 +1203,17 @@ function renderHubHtml(ctx?: { cloud: boolean; userId?: string }): string {
           return c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : "&quot;";
         });
       }
+      function applyCloudQuota(cloud) {
+        var badge = document.getElementById("project-quota");
+        var newBtn = document.getElementById("new-project");
+        var linkBtn = document.getElementById("link-project");
+        if (!cloud) { badge.hidden = true; newBtn.disabled = false; linkBtn.disabled = false; return; }
+        var atLimit = cloud.used >= cloud.limit;
+        badge.hidden = false;
+        badge.textContent = cloud.used + "/" + cloud.limit + (atLimit ? " — limit reached" : " projects");
+        newBtn.disabled = atLimit;
+        linkBtn.disabled = atLimit;
+      }
       async function api(path, init) {
         var res = await fetch("/api/projects" + path, init);
         var data = await res.json().catch(function(){ return null; });
@@ -1193,6 +1233,7 @@ function renderHubHtml(ctx?: { cloud: boolean; userId?: string }): string {
         } catch (_) {}
         var data = await api("/");
         projects = data.projects || [];
+        applyCloudQuota(data.cloud);
         reconcileWorkspaceTabs();
         render();
         renderWorkspaceTabs();
