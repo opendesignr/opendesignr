@@ -248,6 +248,39 @@ Then ask Claude Code things like *"render the og-card board and show me"* — it
 
 File editing (JSX, tokens) uses Claude Code's built-in `Read`/`Edit` tools, so MCP stays minimal and focused on the board/token/render triangle.
 
+### HTTP transport (cloud / remote)
+
+When `BOARDWRIGHT_MCP_HTTP_PORT` is set, the MCP server uses Streamable HTTP instead of stdio. Used by the cloud deployment so external Claude Code can drive a remote canvas — the local `boardwright mcp` default stays stdio.
+
+```bash
+BOARDWRIGHT_MCP_HTTP_PORT=8766 boardwright mcp --cwd /path/to/canvas
+# Then point an MCP client at http://localhost:8766
+```
+
+## Cloud sync
+
+If you have a Boardwright Cloud deployment (the optional `app.<your-domain>` SaaS shell), four CLI commands keep a local checkout in sync with your hosted canvas:
+
+```bash
+# 1. Issue a personal access token from <your-app>/dashboard/tokens
+boardwright cloud login --token bwc_…   # saves ~/.boardwright/cloud.json (mode 0600)
+
+# 2. Pull the cloud project to your laptop
+boardwright cloud pull --slug my-canvas
+cd ~/Boardwright/cloud-my-canvas
+boardwright home                        # same UI as local-only, just on cloud files
+
+# 3. Edit boards locally, then push back
+boardwright cloud push --slug my-canvas
+
+# 4. Inspect state
+boardwright cloud status
+```
+
+`pull` writes a fresh tar.gz extract; pass `--force` to overwrite an existing directory. `push` is a server-side `tar | rsync --delete`, so the remote tenant's chokidar fires per-file events and the cloud canvas live-reloads in any open browser tab.
+
+The CLI is purely a sync transport — there's no cloud-specific runtime divergence. The same `boardwright home`, the same `boards/*.jsx`, the same render pipeline run on both sides.
+
 ## What's next
 
 - Platform-specific token emit (Swift enums, CSS custom properties) from `tokens/tokens.json`.

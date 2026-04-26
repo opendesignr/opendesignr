@@ -109,10 +109,24 @@ export async function runCloudPush(opts: { slug?: string }): Promise<void> {
   }
 
   // Stream tar.gz directly into the request body. Node's fetch supports
-  // ReadableStream bodies via Readable.toWeb on Node 20+.
-  const tar = spawn("tar", ["-czC", src, "."], {
-    stdio: ["ignore", "pipe", "inherit"],
-  });
+  // ReadableStream bodies via Readable.toWeb on Node 20+. Exclude build
+  // outputs / VCS / agent caches that shouldn't ride the wire.
+  const tar = spawn(
+    "tar",
+    [
+      "--exclude=node_modules",
+      "--exclude=.git",
+      "--exclude=out",
+      "--exclude=dist",
+      "--exclude=.next",
+      "-czC",
+      src,
+      ".",
+    ],
+    {
+      stdio: ["ignore", "pipe", "inherit"],
+    },
+  );
   const webBody = Readable.toWeb(tar.stdout) as unknown as BodyInit;
 
   const qs = `?slug=${encodeURIComponent(slug)}`;
