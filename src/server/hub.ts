@@ -746,7 +746,13 @@ async function projectForApi(
   return { ...project, exists: await isBoardwrightProject(project.path) };
 }
 
-const CLOUD_PROJECT_LIMIT = 3;
+// Cloud-mode project cap. The cloud control-plane sets this per-tenant based
+// on the user's plan (Free=3, Pro=effectively unlimited). Local users never
+// see this — `cloudProjectLimitReached` returns early when BOARDWRIGHT_CLOUD!=1.
+const CLOUD_PROJECT_LIMIT = (() => {
+  const raw = Number(process.env.BOARDWRIGHT_CLOUD_PROJECT_LIMIT);
+  return Number.isFinite(raw) && raw > 0 ? raw : 3;
+})();
 
 async function countCloudProjects(): Promise<number> {
   try {
