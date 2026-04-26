@@ -127,9 +127,12 @@ export async function startHubServer(options: {
   app.use((req, res, next) => {
     const path = (req.url ?? "/").split("?")[0] ?? "/";
     if (path !== "/" && path !== "/index.html") return next();
+    const cloud = process.env.BOARDWRIGHT_CLOUD === "1";
+    const userIdHeader = req.headers["x-boardwright-user-id"];
+    const userId = typeof userIdHeader === "string" ? userIdHeader : undefined;
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader("Cache-Control", "no-store");
-    res.end(renderHubHtml());
+    res.end(renderHubHtml({ cloud, userId }));
   });
 
   const server = createServer(app);
@@ -731,7 +734,9 @@ async function projectForApi(
   return { ...project, exists: await isBoardwrightProject(project.path) };
 }
 
-function renderHubHtml(): string {
+function renderHubHtml(ctx?: { cloud: boolean; userId?: string }): string {
+  const cloud = !!ctx?.cloud;
+  const userId = (ctx?.userId ?? "").replace(/[^a-zA-Z0-9_-]/g, "");
   return `<!doctype html>
 <html lang="en">
   <head>
@@ -1063,6 +1068,17 @@ function renderHubHtml(): string {
           <button id="settings-close" type="button">Close</button>
         </div>
         <div id="settings-error"></div>
+        ${cloud ? `<section class="settings-card" id="cloud-card">
+          <h4>Cloud account</h4>
+          <div class="status-line">Signed in as <code>${userId || "(loading)"}</code></div>
+          <div class="status-line">Personal access tokens authenticate the local <code>boardwright cloud</code> CLI.</div>
+          <div class="settings-actions">
+            <input id="cloud-token-name" placeholder="laptop, work mac, …" autocomplete="off" />
+            <button id="cloud-token-issue" type="button">Generate token</button>
+          </div>
+          <pre id="cloud-token-revealed" hidden></pre>
+          <div id="cloud-token-list" class="path-list">Loading tokens…</div>
+        </section>` : ""}
         <label>Default provider
           <select id="settings-default-provider">
             <option value="claude">Claude</option>
@@ -1110,6 +1126,7 @@ function renderHubHtml(): string {
     </dialog>
 
     <script>
+      var BOARDWRIGHT_CLOUD = ${cloud ? "true" : "false"};
       var projects = [];
       var showArchived = false;
       var mode = "create";
@@ -1324,6 +1341,47 @@ function renderHubHtml(): string {
         settingsState = await settingsApi("/");
         applySettingsToUi();
         renderSettings();
+        if (BOARDWRIGHT_CLOUD) await loadCloudTokens().catch(function(e){ settingsError.textContent = e.message || String(e); });
+      }
+      async function cloudTokenApi(path, init) {
+        var opts = init || {};
+        opts.credentials = "same-origin";
+        var res = await fetch("/api/cloud-tokens" + path, opts);
+        if (!res.ok) throw new Error("cloud-tokens HTTP " + res.status);
+        return res.json().catch(function(){ return null; });
+      }
+      async function loadCloudTokens() {
+        var listEl = document.getElementById("cloud-token-list");
+        if (!listEl) return;
+        var body = await cloudTokenApi("", { cache: "no-store" });
+        var active = (body && body.tokens || []).filter(function(t){ return !t.revokedAt; });
+        listEl.replaceChildren();
+        if (!active.length) { listEl.appendChild(Object.assign(document.createElement("em"), { textContent: "No active tokens." })); return; }
+        active.forEach(function(t) {
+          var row = document.createElement("div");
+          row.className = "cloud-token-row";
+          row.appendChild(Object.assign(document.createElement("strong"), { textContent: t.name }));
+          var metaText = " · " + new Date(t.createdAt).toLocaleDateString() + (t.lastUsedAt ? " · used " + new Date(t.lastUsedAt).toLocaleDateString() : " · unused");
+          row.appendChild(Object.assign(document.createElement("span"), { className: "muted", textContent: metaText }));
+          var btn = Object.assign(document.createElement("button"), { type: "button", textContent: "Revoke" });
+          btn.setAttribute("data-cloud-token-revoke", t.id);
+          row.appendChild(btn);
+          listEl.appendChild(row);
+        });
+      }
+      async function issueCloudToken() {
+        var nameInput = document.getElementById("cloud-token-name");
+        var revealed = document.getElementById("cloud-token-revealed");
+        var body = await cloudTokenApi("", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: (nameInput.value || "").trim() || "boardwright cli" }) });
+        revealed.textContent = "Copy now — shown once:\\n" + body.plaintext;
+        revealed.hidden = false;
+        nameInput.value = "";
+        await loadCloudTokens();
+      }
+      async function revokeCloudToken(id) {
+        if (!confirm("Revoke this token? Any CLI using it will be locked out.")) return;
+        await cloudTokenApi("/" + encodeURIComponent(id), { method: "DELETE" });
+        await loadCloudTokens();
       }
       function providerLabel(id) {
         return id === "claude" ? "Claude" : id === "codex" ? "Codex" : id === "nvidia" ? "NVIDIA NIM" : "OpenCode Go";
@@ -1547,6 +1605,20 @@ function renderHubHtml(): string {
       document.getElementById("link-project").onclick = function(){ openModal("link"); };
       document.getElementById("settings-open").onclick = function(){ openSettings().catch(function(e){ alert(e.message || String(e)); }); };
       document.getElementById("settings-close").onclick = function(){ settingsModal.close(); };
+      if (BOARDWRIGHT_CLOUD) {
+        var cloudIssue = document.getElementById("cloud-token-issue");
+        if (cloudIssue) cloudIssue.onclick = function(){
+          settingsError.textContent = "";
+          issueCloudToken().catch(function(e){ settingsError.textContent = e.message || String(e); });
+        };
+        var cloudList = document.getElementById("cloud-token-list");
+        if (cloudList) cloudList.addEventListener("click", function(ev) {
+          var t = ev.target && ev.target.closest ? ev.target.closest("[data-cloud-token-revoke]") : null;
+          if (!t) return;
+          settingsError.textContent = "";
+          revokeCloudToken(t.getAttribute("data-cloud-token-revoke")).catch(function(e){ settingsError.textContent = e.message || String(e); });
+        });
+      }
       settingsDefaultProvider.onchange = function(){
         patchSettings({ defaultProvider: settingsDefaultProvider.value }).catch(function(e){ settingsError.textContent = e.message || String(e); });
       };

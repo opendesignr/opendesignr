@@ -262,7 +262,7 @@ BOARDWRIGHT_MCP_HTTP_PORT=8766 boardwright mcp --cwd /path/to/canvas
 If you have a Boardwright Cloud deployment (the optional `app.<your-domain>` SaaS shell), four CLI commands keep a local checkout in sync with your hosted canvas:
 
 ```bash
-# 1. Issue a personal access token from <your-app>/dashboard/tokens
+# 1. Issue a personal access token from your hosted canvas → Settings → Cloud account
 boardwright cloud login --token bwc_…   # saves ~/.boardwright/cloud.json (mode 0600)
 
 # 2. Pull the cloud project to your laptop
