@@ -487,17 +487,26 @@ async function handleSettingsApi(
         return;
       }
       writeCredentials({ anthropic_api_key: key });
+      // resolveApiKey() reads env first, then file. If the env var was set
+      // at boot (cloud tenants do this from KMS-decrypted creds), it would
+      // shadow the new file key and the user's "Save" would silently
+      // no-op until next restart. Mirror the new key into the live env so
+      // subsequent agent-SDK spawns inherit it.
+      process.env.ANTHROPIC_API_KEY = key;
     } else if (provider === "nvidia") {
       if (!key.startsWith("nvapi-")) {
         sendJson(res, 400, { ok: false, reason: "NVIDIA key must start with nvapi-" });
         return;
       }
       writeCredentials({ nvidia_api_key: key });
+      process.env.NVIDIA_API_KEY = key;
     } else if (provider === "opencode") {
       writeCredentials({ opencode_api_key: key });
+      process.env.BOARDWRIGHT_OPENCODE_API_KEY = key;
     } else if (provider === "codex") {
       writeCredentials({ openai_api_key: key });
       updateSettings({ providers: { codex: { useApiKey: true } } });
+      process.env.OPENAI_API_KEY = key;
     } else {
       sendJson(res, 400, { ok: false, reason: "invalid provider" });
       return;
@@ -508,12 +517,20 @@ async function handleSettingsApi(
 
   if (req.method === "DELETE" && path === "/auth/key") {
     const payload = await readJsonBody<{ provider?: string }>(req);
-    if (payload.provider === "claude") clearAnthropicKey();
-    else if (payload.provider === "nvidia") clearNvidiaKey();
-    else if (payload.provider === "opencode") clearOpencodeKey();
-    else if (payload.provider === "codex") {
+    if (payload.provider === "claude") {
+      clearAnthropicKey();
+      delete process.env.ANTHROPIC_API_KEY;
+    } else if (payload.provider === "nvidia") {
+      clearNvidiaKey();
+      delete process.env.NVIDIA_API_KEY;
+      delete process.env.NVIDIA_NIM_API_KEY;
+    } else if (payload.provider === "opencode") {
+      clearOpencodeKey();
+      delete process.env.BOARDWRIGHT_OPENCODE_API_KEY;
+    } else if (payload.provider === "codex") {
       clearOpenaiKey();
       updateSettings({ providers: { codex: { useApiKey: false } } });
+      delete process.env.OPENAI_API_KEY;
     } else {
       sendJson(res, 400, { ok: false, reason: "invalid provider" });
       return;
