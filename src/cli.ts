@@ -56,6 +56,13 @@ import {
   runProjectsRename,
   runProjectsUnlink,
 } from "./commands/projects.js";
+import {
+  runCloudLogin,
+  runCloudLogout,
+  runCloudPull,
+  runCloudPush,
+  runCloudStatus,
+} from "./commands/cloud.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(
@@ -733,6 +740,50 @@ video
       port: Number(opts.port),
       fps: opts.fps !== undefined ? Number(opts.fps) : undefined,
     });
+  });
+
+const cloud = program
+  .command("cloud")
+  .description("Sync canvas projects with Boardwright Cloud (login, pull, push)");
+
+cloud
+  .command("login")
+  .requiredOption("--token <pat>", "Personal access token (bwc_…) — issue from cloud dashboard")
+  .option("--url <baseUrl>", "Control-plane base URL (default: production)")
+  .description("Save a cloud PAT to ~/.boardwright/cloud.json (mode 0600)")
+  .action(async (opts: { token: string; url?: string }) => {
+    await runCloudLogin({ token: opts.token, url: opts.url });
+  });
+
+cloud
+  .command("logout")
+  .description("Remove the saved cloud token")
+  .action(async () => {
+    await runCloudLogout();
+  });
+
+cloud
+  .command("status")
+  .description("Show cloud login state and last sync info")
+  .action(async () => {
+    await runCloudStatus();
+  });
+
+cloud
+  .command("pull")
+  .option("--slug <slug>", "Project slug (default: first project on the cloud)")
+  .option("--force", "Overwrite existing local cloud-<slug>/ directory")
+  .description("Download a cloud project archive into ~/Boardwright/cloud-<slug>/")
+  .action(async (opts: { slug?: string; force?: boolean }) => {
+    await runCloudPull({ slug: opts.slug, force: !!opts.force });
+  });
+
+cloud
+  .command("push")
+  .option("--slug <slug>", "Project slug (default: inferred from cwd cloud-<slug>/)")
+  .description("Upload the local project archive to the cloud (server applies via rsync)")
+  .action(async (opts: { slug?: string }) => {
+    await runCloudPush({ slug: opts.slug });
   });
 
 program
