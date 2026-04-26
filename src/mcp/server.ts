@@ -3,11 +3,14 @@
 
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
   type CallToolResult,
 } from "@modelcontextprotocol/sdk/types.js";
+import { createServer as createHttpServer } from "node:http";
+import { randomUUID } from "node:crypto";
 import { loadConfig, findBoard } from "../config.js";
 import { startDevServer, type DevServer } from "../server/dev-server.js";
 import { createCapturer, type Capturer } from "../render/capture.js";
@@ -292,6 +295,34 @@ export async function startMcpServer(opts: StartOptions): Promise<void> {
       }
     },
   );
+
+  // BOARDWRIGHT_MCP_HTTP_PORT switches the transport from stdio to Streamable
+  // HTTP. Cloud tenants run with this set so external Claude Code can drive the
+  // remote canvas; local users leave it unset and keep stdio (regression-free).
+  const httpPortEnv = process.env.BOARDWRIGHT_MCP_HTTP_PORT;
+  if (httpPortEnv) {
+    const port = Number(httpPortEnv);
+    if (!Number.isFinite(port) || port <= 0) {
+      throw new Error(`Invalid BOARDWRIGHT_MCP_HTTP_PORT: ${httpPortEnv}`);
+    }
+    const transport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: () => randomUUID(),
+    });
+    await server.connect(transport);
+    const httpServer = createHttpServer((req, res) => {
+      transport.handleRequest(req, res).catch((err) => {
+        writeErr("[mcp-http] handleRequest failed:", err);
+        if (!res.headersSent) {
+          res.statusCode = 500;
+          res.end();
+        }
+      });
+    });
+    httpServer.listen(port, "0.0.0.0", () => {
+      writeErr(`boardwright MCP: HTTP transport listening on :${port}`);
+    });
+    return;
+  }
 
   const transport = new StdioServerTransport();
   await server.connect(transport);
