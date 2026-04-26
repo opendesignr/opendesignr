@@ -487,12 +487,22 @@ async function handleSettingsApi(
         return;
       }
       writeCredentials({ anthropic_api_key: key });
-      // resolveApiKey() reads env first, then file. If the env var was set
-      // at boot (cloud tenants do this from KMS-decrypted creds), it would
-      // shadow the new file key and the user's "Save" would silently
-      // no-op until next restart. Mirror the new key into the live env so
-      // subsequent agent-SDK spawns inherit it.
-      process.env.ANTHROPIC_API_KEY = key;
+      // resolveApiKey() reads env first, then file. If the env was set at
+      // boot (cloud tenants do this from KMS-decrypted creds), it would
+      // shadow the new file key. Mirror into the live env so subsequent
+      // agent-SDK spawns inherit it.
+      // sk-ant-oat01-* are Claude.ai subscription OAuth tokens (set via
+      // `claude setup-token`), not API keys. The SDK rejects them as
+      // ANTHROPIC_API_KEY but accepts them as CLAUDE_CODE_OAUTH_TOKEN —
+      // pick the right env var by prefix and clear the other so they
+      // don't fight.
+      if (key.startsWith("sk-ant-oat")) {
+        process.env.CLAUDE_CODE_OAUTH_TOKEN = key;
+        delete process.env.ANTHROPIC_API_KEY;
+      } else {
+        process.env.ANTHROPIC_API_KEY = key;
+        delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+      }
     } else if (provider === "nvidia") {
       if (!key.startsWith("nvapi-")) {
         sendJson(res, 400, { ok: false, reason: "NVIDIA key must start with nvapi-" });
@@ -520,6 +530,7 @@ async function handleSettingsApi(
     if (payload.provider === "claude") {
       clearAnthropicKey();
       delete process.env.ANTHROPIC_API_KEY;
+      delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
     } else if (payload.provider === "nvidia") {
       clearNvidiaKey();
       delete process.env.NVIDIA_API_KEY;
