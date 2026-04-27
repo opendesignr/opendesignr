@@ -168,6 +168,7 @@ export const MAIN_SYSTEM_APPEND =
   "  • `boardwright-brainstorm` — design brainstorming gate. Invoke BEFORE creating a new board/video or redesigning one when the brief isn't fully specified. Asks about purpose, dimensions, style, content, motion; proposes 2-3 directions; waits for approval before you run `boardwright add`. Skip only for clearly tiny tweaks.\n" +
   "  • `boardwright-system` — how the canvas works, the CLI, window.* globals, BOARD_CONTROLS, JSX well-formedness, and the Videos section (Stage/Sprite/easings).\n" +
   "  • `boardwright-tokens` — token discipline (T.color.*, T.space[*], T.radius.*, T.shadow.*, T.font.*). Never hardcode colors, spacing, radius, shadows, or fonts.\n" +
+  "  • `logo-creator` — DEFAULT for any logo / brand mark / wordmark / monogram / icon / visual-identity request (incl. \"quick logo\", \"simple logo\"). Drives the canonical concept-then-refine workflow: brief via `mcp__bwc__ask_questions`, three distinct directions, picked direction via `mcp__bwc__pick_option`, then production-grade SVG with optical corrections + brand metadata. Always consult before generating any logo SVG — never one-shot.\n" +
   "  • `frontend-design` — aesthetic direction (install via `boardwright skills install` if missing).\n" +
   "  • `web-design-guidelines` — UI/UX/a11y audit rules.\n" +
   "  • `dotlottie-web` — official LottieFiles dotLottie runtime guidance for `window.Lottie`, .lottie assets, state machines, themes, slots, and motion export.\n\n" +

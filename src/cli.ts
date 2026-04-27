@@ -574,7 +574,7 @@ skills
   .command("refresh-builtin")
   .alias("refresh")
   .description(
-    "Re-copy boardwright-authored skills (boardwright-system, boardwright-tokens) and animations.jsx from the shipped template into this project. Run after upgrading the boardwright CLI to pick up new guidance (e.g. Videos).",
+    "Re-copy boardwright-authored skills (boardwright-system, boardwright-tokens, logo-creator) and animations.jsx from the shipped template into this project. Run after upgrading the boardwright CLI to pick up new guidance (e.g. Videos).",
   )
   .action(async () => {
     await runSkillsRefreshBuiltin();

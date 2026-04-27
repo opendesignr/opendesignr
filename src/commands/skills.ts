@@ -12,7 +12,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
  * .claude/skills/ when scaffolding a fresh canvas. Refreshing re-copies them
  * so projects created before a new CLI version pick up updated guidance
  * (e.g. new Videos section). */
-const BUILTIN_SKILLS = ["boardwright-system", "boardwright-tokens"];
+const BUILTIN_SKILLS = ["boardwright-system", "boardwright-tokens", "logo-creator"];
 
 // Curated skill catalog — name → GitHub tree URL. `npx skills add <url>` clones
 // the skill into <cwd>/.claude/skills/<name>/ and the @anthropic-ai/claude-agent-sdk
