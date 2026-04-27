@@ -3,6 +3,11 @@
 // so the existing serveStatic(cwd) middleware can serve it back at
 // /boards/assets/_chat/<file>.
 //
+// The returned `url` is document-relative (no leading slash) so it resolves
+// against the canvas iframe URL. Local: `/?board=foo` → `/boards/...`. Cloud
+// behind the hub: `/_bw/projects/<id>/?board=foo` → `/_bw/projects/<id>/boards/...`.
+// A host-absolute `/boards/...` would skip the hub proxy and 404 in cloud.
+//
 // Hand-rolled multipart parser — keeps the repo dep-free. Only supports the
 // shapes the browser emits (no nested multiparts, no chunked transfer). Hard
 // size caps are enforced while draining the request so a malicious client
@@ -224,7 +229,7 @@ export async function handleUploadRequest(
       saved.push({
         name: part.filename,
         path: abs,
-        url: `/boards/assets/_chat/${filename}`,
+        url: `boards/assets/_chat/${filename}`,
         size: part.data.length,
         mime: part.mime,
       });
