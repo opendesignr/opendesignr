@@ -50,7 +50,7 @@
     "@modelcontextprotocol/sdk": "^1.29.0",
     "@openai/codex-sdk": "^0.121.0",
     "archiver": "^7.0.1",
-    "chokidar": "^4.0.3",
+    "chokidar": "^5.0.0",
     "commander": "^12.1.0",
     "connect": "^3.7.0",
     "openai": "^6.34.0",
