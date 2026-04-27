@@ -850,6 +850,10 @@ export const CHAT_STREAM_SCRIPT = String.raw`
         // earlier completed jobs during restore shouldn't clobber it.
         if (!isNaN(n) && state.activeJobId && n > state.lastSeq) state.lastSeq = n;
       }
+      // Any well-formed frame (event or comment-with-id) means the stream is
+      // healthy again — drop the reconnect counter so a future drop gets a
+      // full retry budget instead of inheriting the previous one.
+      state.reconnectAttempts = 0;
       if (!event || !data) { saveStateSoon(); return; }
       var payload;
       try { payload = JSON.parse(data); } catch (e) { return; }

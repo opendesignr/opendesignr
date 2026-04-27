@@ -18,6 +18,7 @@ export const CHAT_SHELL_SCRIPT = String.raw`
     lastSeq: 0,        // highest SSE 'id:' seen — used to resume after F5
     recentJobs: [],    // up to N recent jobIds (oldest→newest) so we can replay transcripts on F5
     uploading: false,  // true while POST /api/upload is in flight
+    reconnectAttempts: 0, // contiguous reconnect attempts since the last good frame
   };
 
   // Persist enough state that F5 mid-chat reconstructs the transcript from the

@@ -204,9 +204,61 @@ export const CHAT_SUBMIT_RESTORE_SCRIPT = String.raw`
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: payload,
-    }).then(consumeChatStream)
+    }).then(consumeWithReconnect)
       .catch(showStreamError)
       .finally(finishSendButton);
+  }
+
+  // Cap on consecutive failed reconnects per disconnection. Each successful
+  // frame in the stream resets the counter (see stream.ts/handleFrame), so a
+  // multi-hour chat with brief drops never exhausts this; a server that's
+  // really gone will surface an error after ~30s of failed retries.
+  var MAX_RECONNECT = 20;
+
+  // Wrap consumeChatStream so the SSE connection auto-recovers from mid-job
+  // disconnects (proxy idle timeouts, network glitches, browser tab throttle).
+  // The job runs detached on the server with a 15-min TTL — as long as
+  // state.activeJobId is set, we silently reattach and keep streaming. Only
+  // when no job is in flight (terminal event already arrived OR we never had
+  // one) do we let errors bubble up to the chat UI.
+  function consumeWithReconnect(resp) {
+    return consumeChatStream(resp).then(reconnectIfNeeded, function (err) {
+      if (state.activeJobId) return reconnectIfNeeded();
+      throw err;
+    });
+  }
+
+  function reconnectIfNeeded() {
+    if (!state.activeJobId) {
+      state.reconnectAttempts = 0;
+      return;
+    }
+    if (state.reconnectAttempts >= MAX_RECONNECT) {
+      state.reconnectAttempts = 0;
+      var jobId = state.activeJobId;
+      clearActiveJobMarker();
+      throw new Error('Lost connection to chat (job ' + (jobId ? jobId.slice(0, 6) : '?') + ')');
+    }
+    state.reconnectAttempts++;
+    var delay = Math.min(2000, 200 * state.reconnectAttempts);
+    var jobId = state.activeJobId;
+    var since = state.lastSeq | 0;
+    return new Promise(function (r) { setTimeout(r, delay); }).then(function () {
+      return fetch('/api/chat/attach?jobId=' + encodeURIComponent(jobId) +
+                   '&since=' + since, { method: 'GET' });
+    }).then(function (resp) {
+      if (resp.status === 404) {
+        // Job expired or was GC'd — give up cleanly.
+        clearActiveJobMarker();
+        state.reconnectAttempts = 0;
+        return;
+      }
+      return consumeWithReconnect(resp);
+    }, function (_err) {
+      // Network failure on the reconnect itself — try again. The cap above
+      // protects against an infinite spin when the server is truly gone.
+      return reconnectIfNeeded();
+    });
   }
 
   // Replay one job's event buffer from the server, rebuilding its bubbles.
@@ -223,7 +275,7 @@ export const CHAT_SUBMIT_RESTORE_SCRIPT = String.raw`
           saveStateSoon();
           return;
         }
-        return consumeChatStream(resp);
+        return consumeWithReconnect(resp);
       })
       .catch(function (err) {
         console.warn('[boardwright] attach', jobId, 'failed:', err);

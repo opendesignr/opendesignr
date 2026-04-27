@@ -42,6 +42,27 @@ const gcTimer = setInterval(() => {
 }, 60_000);
 gcTimer.unref();
 
+// SSE keepalive. Without this, a quiet stretch (slow tool execution, model
+// thinking before its first text frame) lets upstream proxies — Fly Proxy's
+// default 60s idle timeout, Cloudflare, corporate VPNs — close the socket.
+// The browser then surfaces a "network error" even though the job is still
+// running on the server. A bare comment frame every 15s is enough to keep
+// every reasonable proxy happy and is silently ignored by the EventSource
+// parser.
+const heartbeatTimer = setInterval(() => {
+  for (const job of jobs.values()) {
+    if (job.finished) continue;
+    const res = job.activeRes;
+    if (!res || res.writableEnded || res.destroyed) continue;
+    try {
+      res.write(": ping\n\n");
+    } catch {
+      /* swallow — the req.close handler will clear activeRes */
+    }
+  }
+}, 15_000);
+heartbeatTimer.unref();
+
 export function createJob(): Job {
   let resolveFinished: () => void = () => {};
   const finishedPromise = new Promise<void>((r) => {
