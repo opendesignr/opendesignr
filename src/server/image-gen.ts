@@ -41,8 +41,14 @@ function ensureInside(root: string, target: string): void {
 
 function assetUrl(absPath: string, cwd: string): string {
   const root = resolve(cwd, "boards/assets");
-  const rel = absPath.slice(root.length).replace(/\\/g, "/");
-  return `/boards/assets${rel}`;
+  const rel = absPath.slice(root.length).replace(/\\/g, "/").replace(/^\/+/, "");
+  // Document-relative (no leading slash) so the URL resolves against the
+  // canvas iframe path. Local: `/?board=foo` → `boards/assets/...` works.
+  // Cloud behind the hub: `/_bw/projects/<id>/?board=foo` →
+  // `/_bw/projects/<id>/boards/assets/...` works. A host-absolute path
+  // (`/boards/...`) skips the hub proxy and 404s in cloud — same fix as the
+  // upload route, applied symmetrically here.
+  return `boards/assets/${rel}`;
 }
 
 export function pickNearestSize(

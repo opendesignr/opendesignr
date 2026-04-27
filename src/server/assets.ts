@@ -52,7 +52,10 @@ function mimeForFile(filename: string): string {
 
 function toUrl(root: string, abs: string): string {
   const rel = relative(root, abs).split(sep).join("/");
-  return `/boards/assets/${rel}`;
+  // Document-relative so the URL resolves against the canvas iframe path.
+  // Host-absolute (`/boards/...`) skips the hub proxy at `/_bw/projects/<id>/`
+  // and 404s in cloud — same fix as upload.ts and image-gen.ts.
+  return `boards/assets/${rel}`;
 }
 
 function sanitizeBasename(raw: string): string {
