@@ -18,7 +18,8 @@ import {
   readCredentials,
   writeCredentials,
 } from "../auth/credentials.js";
-import { readCodexAuth, spawnCodexLogin, spawnCodexLogout } from "../auth/codex-auth.js";
+import { CODEX_AUTH_PATH, readCodexAuth, spawnCodexLogin, spawnCodexLogout } from "../auth/codex-auth.js";
+import { mkdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { loadConfig } from "../config.js";
 import { startDevServer, type DevServer } from "./dev-server.js";
 import { methodNotAllowed, readJsonBody, sendJson } from "./http.js";
@@ -532,6 +533,38 @@ async function handleSettingsApi(
       writeCredentials({ openai_api_key: key });
       updateSettings({ providers: { codex: { useApiKey: true } } });
       process.env.OPENAI_API_KEY = key;
+    } else if (provider === "codex_auth") {
+      // ChatGPT subscription auth bundle (~/.codex/auth.json). The OSS
+      // codex provider hardcodes homedir()/.codex/auth.json — we write
+      // there directly. In cloud the marketing route also POSTs a copy
+      // to control-plane for durability across container restarts.
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(key);
+      } catch {
+        sendJson(res, 400, { ok: false, reason: "auth.json must be valid JSON" });
+        return;
+      }
+      const tokens = (parsed as { tokens?: { refresh_token?: string } }).tokens;
+      if (!tokens || typeof tokens.refresh_token !== "string" || !tokens.refresh_token) {
+        sendJson(res, 400, {
+          ok: false,
+          reason: "auth.json must contain tokens.refresh_token (ChatGPT subscription bundle)",
+        });
+        return;
+      }
+      try {
+        mkdirSync(dirname(CODEX_AUTH_PATH), { recursive: true, mode: 0o700 });
+        const tmp = `${CODEX_AUTH_PATH}.tmp`;
+        writeFileSync(tmp, key, { mode: 0o600 });
+        renameSync(tmp, CODEX_AUTH_PATH);
+      } catch (err) {
+        sendJson(res, 500, { ok: false, reason: `failed to write auth.json: ${(err as Error).message}` });
+        return;
+      }
+      // With subscription auth in place, force off api-key mode so the
+      // SDK uses the OAuth bundle instead of any stray OPENAI_API_KEY.
+      updateSettings({ providers: { codex: { useApiKey: false } } });
     } else {
       sendJson(res, 400, { ok: false, reason: "invalid provider" });
       return;
@@ -557,6 +590,8 @@ async function handleSettingsApi(
       clearOpenaiKey();
       updateSettings({ providers: { codex: { useApiKey: false } } });
       delete process.env.OPENAI_API_KEY;
+    } else if (payload.provider === "codex_auth") {
+      try { unlinkSync(CODEX_AUTH_PATH); } catch { /* already gone */ }
     } else {
       sendJson(res, 400, { ok: false, reason: "invalid provider" });
       return;
@@ -1476,7 +1511,12 @@ function renderHubHtml(ctx?: { cloud: boolean; userId?: string }): string {
           if (id === "codex") {
             extra =
               '<label><span><input data-codex-api-key-mode type="checkbox" ' + (s.providers.codex.useApiKey ? 'checked' : '') + ' /> Use API-key mode</span></label>' +
-              '<div class="settings-actions"><button data-codex-login type="button">OAuth login</button><button data-codex-logout type="button">Logout</button></div>';
+              '<div class="settings-actions"><button data-codex-login type="button">OAuth login</button><button data-codex-logout type="button">Logout</button></div>' +
+              '<label>Subscription auth.json<textarea data-codex-auth-input rows="4" placeholder="Paste contents of ~/.codex/auth.json" autocomplete="off" spellcheck="false"></textarea></label>' +
+              '<div class="settings-actions">' +
+                '<button data-codex-auth-save type="button">Save subscription auth</button>' +
+                '<button data-codex-auth-clear type="button">Clear subscription auth</button>' +
+              '</div>';
           }
           return '<div class="settings-card">' +
             '<h4>' + providerLabel(id) + '</h4>' +
@@ -1738,13 +1778,26 @@ function renderHubHtml(ctx?: { cloud: boolean; userId?: string }): string {
         }
       });
       providerSettings.addEventListener("click", async function(ev) {
-        var t = ev.target && ev.target.closest ? ev.target.closest("[data-save-key],[data-remove-key],[data-check-provider],[data-codex-login],[data-codex-logout]") : ev.target;
+        var t = ev.target && ev.target.closest ? ev.target.closest("[data-save-key],[data-remove-key],[data-check-provider],[data-codex-login],[data-codex-logout],[data-codex-auth-save],[data-codex-auth-clear]") : ev.target;
         if (!t || !t.getAttribute) return;
         settingsError.textContent = "";
         var saveId = t.getAttribute("data-save-key");
         var removeId = t.getAttribute("data-remove-key");
         var checkId = t.getAttribute("data-check-provider");
         try {
+          if (t.getAttribute("data-codex-auth-save") !== null) {
+            var ta = providerSettings.querySelector("[data-codex-auth-input]");
+            var raw = ta && ta.value ? ta.value.trim() : "";
+            if (!raw) throw new Error("Paste your ~/.codex/auth.json first.");
+            await settingsApi("/auth/key", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider: "codex_auth", key: raw }) });
+            if (ta) ta.value = "";
+            await loadSettings();
+            return;
+          } else if (t.getAttribute("data-codex-auth-clear") !== null) {
+            await settingsApi("/auth/key", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider: "codex_auth" }) });
+            await loadSettings();
+            return;
+          }
           if (saveId) {
             var input = providerSettings.querySelector('[data-key-input="' + saveId + '"]');
             var key = input && input.value ? input.value.trim() : "";
