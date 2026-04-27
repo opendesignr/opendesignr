@@ -121,3 +121,47 @@ The cloud version (`app.boardwright.dev`) is a thin SaaS shell that runs **this 
 **Hard invariant: total OSS-repo changes for cloud parity must stay under ~500 LOC across all phases.** If a cloud capability needs more than that here, it belongs in the cloud-control-plane / cloud-tenant-image private repos instead. Never fork the runtime to "make it cloud-friendly" — fix the env-var seam.
 
 **Don't touch for cloud reasons:** `template/canvas.html` (pinned CDN deps are parity-critical), `src/server/reload-script.ts` (iframe-postMessage protocol), `src/server/bw-runtime.ts` (Babel transform globals), `src/server/dev-server.ts` chokidar/SSE/injection logic. Behavior changes here break local users without warning.
+
+## Deploying to `ringle` (Hetzner production)
+
+Cloud production runs on the SSH host `ringle` (root@46.62.237.104, Hetzner). Layout under `/srv/boardwright/`:
+
+- `boardwright-cloud-stack/` — docker-compose top-level + `scripts/build-images.sh`
+- `boardwright-cloud-tenant-image/` — Dockerfile that clones THIS repo at `BOARDWRIGHT_REF` (default `main`) into `boardwright/tenant:latest`
+- `boardwright-cloud-control-plane/`, `boardwright-cloud-marketing/` — sibling images
+- `projects/<projectId>/` — host bind-mount source for each tenant container's `/data`
+
+**Standard deploy after pushing OSS to `main`:**
+
+```bash
+# 1. Rebuild tenant image (`--no-cache` is required — see below).
+ssh ringle "cd /srv/boardwright/boardwright-cloud-tenant-image && \
+  DOCKER_BUILDKIT=1 docker build --no-cache \
+    --ssh oss=/root/.ssh/id_bw_oss \
+    --build-arg BOARDWRIGHT_REF=main \
+    -t boardwright/tenant:latest ."
+
+# 2. Recreate any tenants you want immediately on the new image.
+#    NOTE: get explicit per-UUID authorization from the user — multi-tenant box.
+ssh ringle "docker rm -f bw-user-<uuid-1> bw-user-<uuid-2>"
+```
+
+The control-plane recreates each tenant container on demand when the user's browser loads the canvas. `docker restart` does NOT pick up the new image (the running container has the old image ID baked in) — `rm -f` is required.
+
+**Why `--no-cache`:** the Dockerfile uses `ARG BOARDWRIGHT_REF=main`, which produces a stable cache key; without `--no-cache` Docker reuses the prior `git clone` layer and silently ships the old commit. SHA-pinning via `BOARDWRIGHT_REF=<sha>` does NOT work either — the Dockerfile uses `git clone --depth 1 --branch ${BOARDWRIGHT_REF}` and `--branch` rejects raw commit SHAs.
+
+**Bind-mount safety:** removing a tenant container does NOT lose user files. `/data` is bind-mounted from `/srv/boardwright/projects/<projectId>/`, which lives on the host. Only in-memory dev-server state, active SSE connections, and chat-drawer in-memory history are lost on `rm -f`.
+
+**Refreshing built-in skills in existing canvases:** adding a skill to `template/.claude/skills/` and `BUILTIN_SKILLS` (in `src/commands/skills.ts`) only ships it to **newly scaffolded** canvases. Existing project dirs need an explicit refresh, run from inside the freshly built tenant image so it picks up the new template:
+
+```bash
+ssh ringle "for pid in <authorized-id-1> <authorized-id-2>; do \
+  docker run --rm -v /srv/boardwright/projects/\$pid:/data --workdir /data \
+    --entrypoint node boardwright/tenant:latest \
+    /opt/boardwright/dist/cli.js skills refresh-builtin; \
+done"
+```
+
+User must reload the chat drawer afterward — the agent SDK re-scans `.claude/skills/` per `query()` call.
+
+**Multi-tenant safety:** `ringle` hosts containers and project dirs for multiple users. Any `docker rm -f bw-user-*`, mutation under `/srv/boardwright/projects/<id>/`, or `psql` against `boardwright-cloud-postgres-1` requires **explicit per-UUID authorization** from the user — a blanket "evet" / "yes" doesn't extend the auth to UUIDs the agent inferred on its own.
