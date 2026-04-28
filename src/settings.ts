@@ -92,6 +92,7 @@ export const PROVIDER_MODEL_OPTIONS: Record<
   ],
   nvidia: [
     { value: "z-ai/glm-5.1", label: "Z.ai GLM 5.1" },
+    { value: "deepseek-ai/deepseek-v4-pro", label: "DeepSeek V4 Pro (no-think)" },
   ],
   opencode: [
     { value: "kimi-k2.6", label: "Kimi K2.6" },

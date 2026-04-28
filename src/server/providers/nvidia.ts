@@ -43,6 +43,19 @@ import {
 const REQUEST_TIMEOUT_MS = 10 * 60_000;
 const MAX_TURNS = 500;
 
+interface NvidiaRequestOverrides {
+  maxTokens: number;
+  extraBody?: Record<string, unknown>;
+}
+
+const MODEL_OVERRIDES: Record<string, NvidiaRequestOverrides> = {
+  "deepseek-ai/deepseek-v4-pro": {
+    maxTokens: 16384,
+    extraBody: { chat_template_kwargs: { thinking: false } },
+  },
+};
+const FALLBACK_OVERRIDES: NvidiaRequestOverrides = { maxTokens: 8192 };
+
 function buildTools(): ToolExec[] {
   return [
     ...buildFsTools(),
@@ -186,6 +199,11 @@ function makeRun(input: ProviderTurnInput): ProviderRun {
     let finalText = "";
     let turns = 0;
 
+    const overrides = MODEL_OVERRIDES[providerConfig.model] ?? FALLBACK_OVERRIDES;
+    process.stderr.write(
+      `[providers/nvidia ${input.reqId}] model=${providerConfig.model} maxTokens=${overrides.maxTokens} extraBody=${overrides.extraBody ? JSON.stringify(overrides.extraBody) : "none"}\n`,
+    );
+
     try {
       for (let turn = 0; turn < MAX_TURNS; turn++) {
         turns = turn + 1;
@@ -199,8 +217,11 @@ function makeRun(input: ProviderTurnInput): ProviderRun {
             tool_choice: "auto",
             temperature: 1.0,
             top_p: 0.95,
-            max_tokens: 8192,
+            max_tokens: overrides.maxTokens,
             stream: true,
+            // Vacuous-type spread keeps the `stream: true` literal narrowing
+            // (broader casts widen the return to ChatCompletion | Stream).
+            ...((overrides.extraBody ?? {}) as Record<string, never>),
           },
           { signal: ac.signal },
         );
