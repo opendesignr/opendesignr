@@ -92,7 +92,6 @@ export const PROVIDER_MODEL_OPTIONS: Record<
   ],
   nvidia: [
     { value: "z-ai/glm-5.1", label: "Z.ai GLM 5.1" },
-    { value: "deepseek-ai/deepseek-v4-pro", label: "DeepSeek V4 Pro (no-think)" },
   ],
   opencode: [
     { value: "kimi-k2.6", label: "Kimi K2.6" },
@@ -211,9 +210,12 @@ function normalizeSettings(input: unknown): BoardwrightSettings {
     ? providers.claude as Record<string, unknown>
     : {};
 
+  // NVIDIA stays available for image generation but is hidden from the chat
+  // provider picker — coerce stale settings to the default chat provider.
+  const rawDefault = isProviderId(raw.defaultProvider) ? raw.defaultProvider : defaults.defaultProvider;
   return {
     version: 1,
-    defaultProvider: isProviderId(raw.defaultProvider) ? raw.defaultProvider : defaults.defaultProvider,
+    defaultProvider: rawDefault === "nvidia" ? defaults.defaultProvider : rawDefault,
     providers: {
       claude: {
         model: cleanString(claude.model, defaults.providers.claude.model),

@@ -227,7 +227,7 @@ export const CHAT_SHELL_SCRIPT = String.raw`
         '<strong style="font-size:12.5px;">Provider</strong>' +
         '<span style="font-size:11px;color:var(--bw-fg-subtle);">' + (locked ? 'locked by --provider' : 'global default') + '</span>' +
       '</div>' +
-      rowButton('claude') + rowButton('codex') + rowButton('nvidia') + rowButton('opencode') +
+      rowButton('claude') + rowButton('codex') + rowButton('opencode') +
       '<label style="display:block;margin-top:8px;color:var(--bw-fg-subtle);font-size:11px;">' + providerLabel(activeId) + ' model' + (modelEnv ? ' (env override)' : '') +
         '<select data-provider-model="' + activeId + '" ' + (modelEnv ? 'disabled ' : '') +
         'style="margin-top:4px;width:100%;border:1px solid var(--bw-line);border-radius:8px;background:var(--bw-bg-2);color:var(--bw-fg);padding:7px 8px;font:inherit;">' +

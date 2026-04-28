@@ -1153,7 +1153,6 @@ function renderHubHtml(ctx?: { cloud: boolean; userId?: string }): string {
           <select id="settings-default-provider">
             <option value="claude">Claude</option>
             <option value="codex">Codex</option>
-            <option value="nvidia">NVIDIA NIM</option>
             <option value="opencode">OpenCode Go</option>
           </select>
         </label>
@@ -1498,12 +1497,12 @@ function renderHubHtml(ctx?: { cloud: boolean; userId?: string }): string {
         var locked = settingsState.runtime && settingsState.runtime.providerLockedByCli;
         settingsDefaultProvider.disabled = !!locked;
         var env = settingsState.env || {};
-        providerSettings.innerHTML = ["claude", "codex", "nvidia", "opencode"].map(function(id) {
+        providerSettings.innerHTML = ["claude", "codex", "opencode"].map(function(id) {
           var cfg = s.providers[id] || {};
           var extra = "";
-          if (id === "nvidia" || id === "opencode") {
-            var modelEnv = id === "nvidia" ? env.BOARDWRIGHT_NVIDIA_MODEL : env.BOARDWRIGHT_OPENCODE_MODEL;
-            var baseEnv = id === "nvidia" ? env.BOARDWRIGHT_NVIDIA_BASE_URL : env.BOARDWRIGHT_OPENCODE_BASE_URL;
+          if (id === "opencode") {
+            var modelEnv = env.BOARDWRIGHT_OPENCODE_MODEL;
+            var baseEnv = env.BOARDWRIGHT_OPENCODE_BASE_URL;
             extra =
               '<label>Model' + (modelEnv ? ' (env override active)' : '') + '<input data-setting-model="' + id + '" value="' + esc(cfg.model || "") + '"' + (modelEnv ? ' disabled' : '') + ' /></label>' +
               '<label>Base URL' + (baseEnv ? ' (env override active)' : '') + '<input data-setting-base-url="' + id + '" value="' + esc(cfg.baseUrl || "") + '"' + (baseEnv ? ' disabled' : '') + ' /></label>';
