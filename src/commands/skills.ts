@@ -7,12 +7,21 @@ import { ok, note } from "./board-ops.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-/** Built-in skills that ship INSIDE the Boardwright template (not from the
+/** Built-in skills that ship INSIDE the OpenDesignr template (not from the
  * external curated catalog). These are the skills `init` copies into
  * .claude/skills/ when scaffolding a fresh canvas. Refreshing re-copies them
  * so projects created before a new CLI version pick up updated guidance
  * (e.g. new Videos section). */
-const BUILTIN_SKILLS = ["boardwright-system", "boardwright-tokens", "logo-creator"];
+const BUILTIN_SKILLS = ["opendesignr-system", "opendesignr-tokens", "logo-creator"];
+
+/** Skill dir names from the pre-rename era (boardwright → opendesignr).
+ * `refresh-builtin` removes these from existing canvases so the agent doesn't
+ * see duplicate or stale skill text. Leave logo-creator out — name unchanged. */
+const LEGACY_BUILTIN_SKILLS = [
+  "boardwright-system",
+  "boardwright-tokens",
+  "boardwright-brainstorm",
+];
 
 // Curated skill catalog — name → GitHub tree URL. `npx skills add <url>` clones
 // the skill into <cwd>/.claude/skills/<name>/ and the @anthropic-ai/claude-agent-sdk
@@ -176,6 +185,16 @@ export async function runSkillsRefreshBuiltin(): Promise<void> {
     await cp(src, dst, { recursive: true, force: true });
     ok(`refreshed ${name}`);
     refreshed++;
+  }
+
+  // Remove legacy boardwright-* skill dirs in canvases scaffolded before the
+  // rename. Only the renamed ones — logo-creator's name is unchanged.
+  for (const legacy of LEGACY_BUILTIN_SKILLS) {
+    const old = resolve(projectSkillsDir, legacy);
+    if (existsSync(old)) {
+      await rm(old, { recursive: true, force: true });
+      ok(`removed legacy ${legacy}`);
+    }
   }
   // Also refresh animations.jsx (zero-build, but the video runtime moves with
   // the CLI — SKILL.md docs would drift from behavior otherwise). Idempotent

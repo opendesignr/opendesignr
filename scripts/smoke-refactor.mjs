@@ -15,7 +15,7 @@ function run(cmd, args, opts = {}) {
   }
 }
 
-const temp = await mkdtemp(join(tmpdir(), "boardwright-smoke-"));
+const temp = await mkdtemp(join(tmpdir(), "opendesignr-smoke-"));
 
 run(process.execPath, ["dist/cli.js", "init", temp, "--no-skills", "--no-register"]);
 

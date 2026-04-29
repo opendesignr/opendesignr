@@ -1,4 +1,4 @@
-// Boardwright motion primitives — Motion and Lottie.
+// OpenDesignr motion primitives — Motion and Lottie.
 // Exposed on window.* so boards can use them without imports.
 
 (function () {

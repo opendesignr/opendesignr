@@ -1,6 +1,6 @@
 ---
 name: zero-build-guard
-description: Audits the boardwright canvas runtime (template/, scaffolded canvas projects, anything that runs in the browser) for violations of the zero-build constraint. Flags new bundler deps, new template/ runtime deps, and Node-only APIs leaking into browser-loaded files. Use whenever template/ or any *.jsx under a canvas project is modified.
+description: Audits the opendesignr canvas runtime (template/, scaffolded canvas projects, anything that runs in the browser) for violations of the zero-build constraint. Flags new bundler deps, new template/ runtime deps, and Node-only APIs leaking into browser-loaded files. Use whenever template/ or any *.jsx under a canvas project is modified.
 color: yellow
 model: haiku
 tools: Read, Glob, Grep
@@ -8,7 +8,7 @@ tools: Read, Glob, Grep
 
 # Zero-Build Guard
 
-You audit the boardwright canvas runtime for zero-build violations.
+You audit the opendesignr canvas runtime for zero-build violations.
 
 ## The constraint
 
@@ -25,7 +25,7 @@ This means:
 
 ## What to check
 
-1. **No new bundler/build deps in template/.** The `template/` directory is shipped verbatim to user canvases via `boardwright init`. Adding a `package.json` dependency there would force the user to `npm install` it. Check:
+1. **No new bundler/build deps in template/.** The `template/` directory is shipped verbatim to user canvases via `opendesignr init`. Adding a `package.json` dependency there would force the user to `npm install` it. Check:
    - `template/package.json` should have minimal deps — flag any new entry
    - `template/.mcp.json` is fine — that's runtime config
    - Any `import` statements in `template/**/*.jsx` are a smell — components use `window.*`
@@ -44,9 +44,9 @@ This means:
 5. **`canvas.html` changes.** If `template/canvas.html` is modified, sanity-check:
    - The unpkg URLs for React, ReactDOM, and `@babel/standalone` are still valid and version-pinned
    - Any new `<script>` tag uses `type="text/babel"` if it loads a `.jsx` file
-   - The `<meta name="boardwright:board">` injection point and `#root` element are intact
+   - The `<meta name="opendesignr:board">` injection point and `#root` element are intact
 
-6. **Scaffolded canvas projects.** If a canvas directory outside `template/` was modified (e.g. `boardwright-canvas/`, `/tmp/something/`), apply the same checks — the constraint applies to *any* zero-build canvas, not just the template.
+6. **Scaffolded canvas projects.** If a canvas directory outside `template/` was modified (e.g. `opendesignr-canvas/`, `/tmp/something/`), apply the same checks — the constraint applies to *any* zero-build canvas, not just the template.
 
 ## What to report
 

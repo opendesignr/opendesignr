@@ -307,7 +307,7 @@ export const OVERVIEW_PANEL_EVENTS_SCRIPT = String.raw`
       })(frameMap[nm0]);
     }
     try {
-      var es = new EventSource('/__boardwright/events');
+      var es = new EventSource('/__opendesignr/events');
       es.addEventListener('reload', function (ev) {
         // The server may include a scope — {scope:"keys", keys:[...]} — so
         // we only forward to iframes that actually changed. Fall through to
@@ -336,7 +336,7 @@ export const OVERVIEW_PANEL_EVENTS_SCRIPT = String.raw`
       });
       es.addEventListener('boards-updated', async function () {
         try {
-          var resp = await fetch('/__boardwright/boards.json', { cache: 'no-store' });
+          var resp = await fetch('/__opendesignr/boards.json', { cache: 'no-store' });
           var payload = await resp.json();
           if (payload && Array.isArray(payload.boards)) {
             // Pass videos too — otherwise render() drops any existing video
@@ -362,7 +362,7 @@ export const OVERVIEW_PANEL_EVENTS_SCRIPT = String.raw`
       es.onerror = function () {};
     } catch (_) {}
 
-    // AI proposal dock — polls /__boardwright/proposals and shows pending
+    // AI proposal dock — polls /__opendesignr/proposals and shows pending
     // change requests from MCP clients (chat / external agents). Each card
     // has Apply/Discard; Apply POSTs to /apply which runs the same source
     // mutation pipeline the user's direct actions use.
@@ -450,7 +450,7 @@ export const OVERVIEW_PANEL_EVENTS_SCRIPT = String.raw`
         apply.addEventListener('click', function () {
           apply.disabled = true; discard.disabled = true;
           apply.textContent = 'Applying…';
-          fetch('/__boardwright/proposals/' + encodeURIComponent(p.id) + '/apply', { method: 'POST' })
+          fetch('/__opendesignr/proposals/' + encodeURIComponent(p.id) + '/apply', { method: 'POST' })
             .then(function (r) { return r.json(); })
             .then(function (j) {
               if (j && j.ok) finish('Applied proposal', 'ok');
@@ -468,7 +468,7 @@ export const OVERVIEW_PANEL_EVENTS_SCRIPT = String.raw`
         });
         discard.addEventListener('click', function () {
           discard.disabled = true; apply.disabled = true;
-          fetch('/__boardwright/proposals/' + encodeURIComponent(p.id) + '/discard', { method: 'POST' })
+          fetch('/__opendesignr/proposals/' + encodeURIComponent(p.id) + '/discard', { method: 'POST' })
             .then(function () { finish('Discarded', null); })
             .catch(function (err) { showToast('Discard error: ' + err.message, 'err'); });
         });
@@ -476,7 +476,7 @@ export const OVERVIEW_PANEL_EVENTS_SCRIPT = String.raw`
       }
 
       function poll() {
-        fetch('/__boardwright/proposals').then(function (r) { return r.json(); }).then(function (j) {
+        fetch('/__opendesignr/proposals').then(function (r) { return r.json(); }).then(function (j) {
           var list = (j && j.proposals) || [];
           for (var i = 0; i < list.length; i++) {
             var p = list[i];

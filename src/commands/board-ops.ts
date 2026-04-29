@@ -1,9 +1,12 @@
 import { resolve } from "node:path";
 import { writeFile } from "node:fs/promises";
 import type { BoardwrightConfig, BoardConfig, VideoConfig } from "../config.js";
-import { loadConfig } from "../config.js";
+import { findConfigPath, loadConfig } from "../config.js";
 
-export const CONFIG_FILENAME = "boardwright.config.js";
+/** Default config filename for newly scaffolded canvases. Existing canvases
+ * may still use `boardwright.config.js` — see findConfigPath() in src/config.ts
+ * for read resolution; writeConfig() honors whichever file already exists. */
+export const CONFIG_FILENAME = "opendesignr.config.js";
 
 export const KEBAB_NAME_RE = /^[a-z][a-z0-9-]*$/;
 
@@ -85,7 +88,7 @@ export function rewriteFunctionName(
 
 export function serializeConfig(cfg: BoardwrightConfig): string {
   const lines: string[] = [];
-  lines.push("/** @type {import('boardwright').BoardwrightConfig} */");
+  lines.push("/** @type {import('opendesignr').BoardwrightConfig} */");
   lines.push("export default {");
   lines.push("  boards: [");
   for (const b of cfg.boards) {
@@ -156,7 +159,10 @@ export function serializeConfig(cfg: BoardwrightConfig): string {
 }
 
 export async function writeConfig(cwd: string, cfg: BoardwrightConfig): Promise<void> {
-  const path = resolve(cwd, CONFIG_FILENAME);
+  // Honor an existing legacy boardwright.config.js if the canvas was scaffolded
+  // before the rename — overwriting under a new filename would leave the old
+  // file as a stale orphan.
+  const path = findConfigPath(cwd) ?? resolve(cwd, CONFIG_FILENAME);
   await writeFile(path, serializeConfig(cfg), "utf-8");
 }
 

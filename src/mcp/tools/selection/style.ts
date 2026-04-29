@@ -80,7 +80,7 @@ export async function toolPatchSelectedStyle(
       isError: true,
     };
   }
-  const res = await fetch(`${serverUrl}/__boardwright/patch-style`, {
+  const res = await fetch(`${serverUrl}/__opendesignr/patch-style`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ board: sel.board, patches }),
@@ -130,7 +130,7 @@ export async function toolPatchLoc(
   if (!args.loc && !args.text) {
     throw new Error("one of `loc` or `text` is required");
   }
-  const res = await fetch(`${serverUrl}/__boardwright/patch-style`, {
+  const res = await fetch(`${serverUrl}/__opendesignr/patch-style`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({

@@ -15,6 +15,7 @@ import {
   spawnCodexLogout,
 } from "../auth/codex-auth.js";
 import { updateSettings } from "../settings.js";
+import { readEnv, readEnvFlag } from "../env-alias.js";
 
 export interface AuthOptions {
   show?: boolean;
@@ -176,14 +177,15 @@ async function runOpencodeAuth(opts: AuthOptions): Promise<void> {
     const creds = readCredentials();
     if (creds.opencode_api_key) {
       console.log(`OpenCode Go key (stored): ${maskApiKey(creds.opencode_api_key)}`);
-    } else if (process.env.BOARDWRIGHT_OPENCODE_API_KEY) {
-      console.log(
-        `OpenCode Go key (env): ${maskApiKey(process.env.BOARDWRIGHT_OPENCODE_API_KEY)}`,
-      );
     } else {
-      console.log(
-        "No OpenCode Go key configured. Run `boardwright auth --provider opencode` to set one, or export BOARDWRIGHT_OPENCODE_API_KEY.",
-      );
+      const envKey = readEnv("OPENDESIGNR_OPENCODE_API_KEY", "BOARDWRIGHT_OPENCODE_API_KEY");
+      if (envKey) {
+        console.log(`OpenCode Go key (env): ${maskApiKey(envKey)}`);
+      } else {
+        console.log(
+          "No OpenCode Go key configured. Run `opendesignr auth --provider opencode` to set one, or export OPENDESIGNR_OPENCODE_API_KEY.",
+        );
+      }
     }
     return;
   }
@@ -227,7 +229,7 @@ async function runCodexAuth(opts: AuthOptions): Promise<void> {
       console.log(`Codex API key (stored): ${maskApiKey(creds.openai_api_key)}`);
       return;
     }
-    if (process.env.OPENAI_API_KEY && process.env.BOARDWRIGHT_CODEX_USE_API_KEY) {
+    if (process.env.OPENAI_API_KEY && readEnvFlag("OPENDESIGNR_CODEX_USE_API_KEY", "BOARDWRIGHT_CODEX_USE_API_KEY")) {
       console.log(`Codex API key (env): ${maskApiKey(process.env.OPENAI_API_KEY)}`);
       return;
     }

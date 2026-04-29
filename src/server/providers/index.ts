@@ -4,6 +4,7 @@ import { nvidiaProvider } from "./nvidia.js";
 import { opencodeProvider } from "./opencode.js";
 import type { Provider, ProviderId } from "./types.js";
 import { readSettings } from "../../settings.js";
+import { readEnv } from "../../env-alias.js";
 
 const REGISTRY: Record<ProviderId, Provider> = {
   claude: claudeProvider,
@@ -26,7 +27,7 @@ export function isProviderId(value: unknown): value is ProviderId {
 }
 
 export function resolveProviderId(flag?: string): ProviderId {
-  const raw = flag ?? process.env.BOARDWRIGHT_PROVIDER ?? readSettings().defaultProvider;
+  const raw = flag ?? readEnv("OPENDESIGNR_PROVIDER", "BOARDWRIGHT_PROVIDER") ?? readSettings().defaultProvider;
   if (!isProviderId(raw)) {
     throw new Error(
       `unknown provider "${raw}" — expected "claude", "codex", "nvidia", or "opencode"`,

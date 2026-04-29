@@ -26,7 +26,7 @@ export function installHistoryRoutes(
   _cwd: string,
   deps: HistoryRoutesDeps,
 ): void {
-  app.use("/__boardwright/history/list", async (req, res) => {
+  app.use("/__opendesignr/history/list", async (req, res) => {
     if (req.method !== "GET") { methodNotAllowed(res, true); return; }
     try {
       const groups = await deps.store.listAll();
@@ -36,7 +36,7 @@ export function installHistoryRoutes(
     }
   });
 
-  app.use("/__boardwright/history/file", async (req, res) => {
+  app.use("/__opendesignr/history/file", async (req, res) => {
     if (req.method !== "GET") { methodNotAllowed(res, true); return; }
     try {
       const url = new URL(req.url ?? "/", "http://localhost");
@@ -49,7 +49,7 @@ export function installHistoryRoutes(
     }
   });
 
-  app.use("/__boardwright/history/snapshot", async (req, res) => {
+  app.use("/__opendesignr/history/snapshot", async (req, res) => {
     if (req.method !== "GET") { methodNotAllowed(res, true); return; }
     try {
       const url = new URL(req.url ?? "/", "http://localhost");
@@ -76,7 +76,7 @@ export function installHistoryRoutes(
     }
   });
 
-  app.use("/__boardwright/history/revert", async (req, res) => {
+  app.use("/__opendesignr/history/revert", async (req, res) => {
     if (req.method !== "POST") { methodNotAllowed(res, true); return; }
     try {
       const payload = await readJsonBody<RevertPayload>(req);

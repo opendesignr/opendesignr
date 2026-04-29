@@ -97,10 +97,10 @@ export function installSourceMutationRoutes(
   cwd: string,
   history?: HistoryStore,
 ): void {
-  app.use("/__boardwright/patch-style", (req, res) =>
+  app.use("/__opendesignr/patch-style", (req, res) =>
     handlePatchStyleRequest(req, res, cwd, history),
   );
-  app.use("/__boardwright/source-op", (req, res) =>
+  app.use("/__opendesignr/source-op", (req, res) =>
     handleSourceOpRequest(req, res, cwd, history),
   );
 }

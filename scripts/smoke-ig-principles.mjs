@@ -9,7 +9,7 @@ import { resolve, join } from "node:path";
 import { chromium } from "playwright";
 
 const CLI = resolve("dist/cli.js");
-const CWD = "/Volumes/T7/github/boardwright-canvas";
+const CWD = "/Volumes/T7/github/opendesignr-canvas";
 
 async function waitForServer(port, timeoutMs = 12000) {
   const start = Date.now();
@@ -26,7 +26,7 @@ const backup = await fs.readFile(boardPath, "utf8");
 
 const server = spawn(process.execPath, [CLI, "serve", "--port", String(port)], {
   cwd: CWD,
-  env: { ...process.env, BOARDWRIGHT_NO_SKILLS: "1" },
+  env: { ...process.env, OPENDESIGNR_NO_SKILLS: "1" },
   stdio: ["ignore", "pipe", "pipe"],
 });
 server.stderr.on("data", (d) => process.stderr.write("[srv] " + d));
@@ -68,7 +68,7 @@ try {
   if (discover.error) throw new Error(discover.error);
 
   // Patch with instanceKey="01".
-  const resp = await fetch(`http://localhost:${port}/__boardwright/patch-style`, {
+  const resp = await fetch(`http://localhost:${port}/__opendesignr/patch-style`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({

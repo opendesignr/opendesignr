@@ -41,7 +41,7 @@ export const OVERVIEW_HISTORY_PANEL_SCRIPT = String.raw`
       var body = { rel: rel };
       if (typeof ts === 'number') body.ts = ts;
       if (typeof seq === 'number') body.seq = seq;
-      return fetch('/__boardwright/history/revert', {
+      return fetch('/__opendesignr/history/revert', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -49,7 +49,7 @@ export const OVERVIEW_HISTORY_PANEL_SCRIPT = String.raw`
     }
 
     function fetchEntries(rel) {
-      return fetch('/__boardwright/history/file?rel=' + encodeURIComponent(rel))
+      return fetch('/__opendesignr/history/file?rel=' + encodeURIComponent(rel))
         .then(function (r) { return r.json(); })
         .then(function (body) {
           if (!body || !body.ok || !Array.isArray(body.entries)) return [];
@@ -275,7 +275,7 @@ export const OVERVIEW_HISTORY_PANEL_SCRIPT = String.raw`
     }
 
     function previewDiff(rel, entry) {
-      var snapUrl = '/__boardwright/history/snapshot?rel=' + encodeURIComponent(rel) +
+      var snapUrl = '/__opendesignr/history/snapshot?rel=' + encodeURIComponent(rel) +
         '&ts=' + entry.ts + '&seq=' + entry.seq;
       var liveUrl = '/' + rel;
       Promise.all([
@@ -293,7 +293,7 @@ export const OVERVIEW_HISTORY_PANEL_SCRIPT = String.raw`
       status.className = 'bw-hist-empty';
       status.textContent = 'Loading history…';
       historyPane.appendChild(status);
-      fetch('/__boardwright/history/list').then(function (r) { return r.json(); }).then(function (body) {
+      fetch('/__opendesignr/history/list').then(function (r) { return r.json(); }).then(function (body) {
         historyPane.replaceChildren();
         if (!body || !body.ok || !body.groups || body.groups.length === 0) {
           var empty = document.createElement('div');

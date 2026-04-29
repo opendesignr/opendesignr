@@ -77,7 +77,7 @@ export async function toolProposeChange(
     throw new Error(`unknown change.kind "${(c as { kind: string }).kind}"`);
   }
 
-  const res = await fetch(`${serverUrl}/__boardwright/proposals`, {
+  const res = await fetch(`${serverUrl}/__opendesignr/proposals`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -106,7 +106,7 @@ export async function toolProposeChange(
     content: [
       {
         type: "text",
-        text: `Proposal created: id=${body.proposal.id} status=${body.proposal.status}. The overview now shows an Apply/Discard card for the user. Poll GET /__boardwright/proposals/${body.proposal.id} if you need to wait for the decision.`,
+        text: `Proposal created: id=${body.proposal.id} status=${body.proposal.status}. The overview now shows an Apply/Discard card for the user. Poll GET /__opendesignr/proposals/${body.proposal.id} if you need to wait for the decision.`,
       },
     ],
   };

@@ -126,7 +126,7 @@ export async function startDevServer(options: {
   let nextClientId = 1;
   let boundPort = port;
 
-  app.use("/__boardwright/events", (req, res) => {
+  app.use("/__opendesignr/events", (req, res) => {
     res.writeHead(200, {
       "Content-Type": "text/event-stream",
       "Cache-Control": "no-cache",
@@ -153,47 +153,47 @@ export async function startDevServer(options: {
     );
     res.setHeader("Pragma", "no-cache");
   };
-  app.use("/__boardwright/reload.js", (_req, res) => {
+  app.use("/__opendesignr/reload.js", (_req, res) => {
     noCacheJs(res);
     res.end(RELOAD_SCRIPT);
   });
-  app.use("/__boardwright/bw-runtime.js", (_req, res) => {
+  app.use("/__opendesignr/bw-runtime.js", (_req, res) => {
     noCacheJs(res);
     res.end(BW_RUNTIME_SCRIPT);
   });
-  app.use("/__boardwright/design-ui.js", (_req, res) => {
+  app.use("/__opendesignr/design-ui.js", (_req, res) => {
     res.setHeader("Content-Type", "application/javascript; charset=utf-8");
     res.setHeader("Cache-Control", "no-store");
     res.end(DESIGN_UI_SCRIPT);
   });
 
-  app.use("/__boardwright/ui-tokens.css", (_req, res) => {
+  app.use("/__opendesignr/ui-tokens.css", (_req, res) => {
     res.setHeader("Content-Type", "text/css; charset=utf-8");
     res.setHeader("Cache-Control", "no-store");
     res.end(UI_TOKENS_CSS);
   });
 
-  app.use("/__boardwright/ds/", async (req, res) => {
+  app.use("/__opendesignr/ds/", async (req, res) => {
     const url = req.url ?? "/";
     const pathOnly = url.split("?")[0] ?? "/";
     // connect strips the mount prefix, so `pathOnly` here is `/index`, `/file`, etc.
     await handleDesignApi(req, res, cwd, pathOnly);
   });
 
-  app.use("/__boardwright/chat-ui.js", (_req, res) => {
+  app.use("/__opendesignr/chat-ui.js", (_req, res) => {
     noCacheJs(res);
     res.end(CHAT_UI_SCRIPT);
   });
 
-  app.use("/__boardwright/assets-ui.js", (_req, res) => {
+  app.use("/__opendesignr/assets-ui.js", (_req, res) => {
     noCacheJs(res);
     res.end(ASSETS_UI_SCRIPT);
   });
 
   // connect matches by prefix — register the more specific paths first so the
-  // /__boardwright/assets list/mutation routes don't shadow /assets.json or
+  // /__opendesignr/assets list/mutation routes don't shadow /assets.json or
   // /assets/rename. Order here is load-bearing.
-  app.use("/__boardwright/assets.json", async (req, res) => {
+  app.use("/__opendesignr/assets.json", async (req, res) => {
     try {
       await handleAssetsList(req, res, { cwd });
     } catch (err) {
@@ -201,7 +201,7 @@ export async function startDevServer(options: {
       try { res.end(); } catch { /* ignore */ }
     }
   });
-  app.use("/__boardwright/assets/rename", async (req, res) => {
+  app.use("/__opendesignr/assets/rename", async (req, res) => {
     try {
       await handleAssetsRename(req, res, { cwd });
     } catch (err) {
@@ -209,7 +209,7 @@ export async function startDevServer(options: {
       try { res.end(); } catch { /* ignore */ }
     }
   });
-  app.use("/__boardwright/assets", async (req, res) => {
+  app.use("/__opendesignr/assets", async (req, res) => {
     try {
       await handleAssetsDelete(req, res, { cwd });
     } catch (err) {
@@ -524,7 +524,8 @@ export async function startDevServer(options: {
 
   const tokensSourceAbs = resolve(cwd, TOKENS_SOURCE_REL);
   const tokensOutputAbs = resolve(cwd, "tokens.js");
-  const configAbs = resolve(cwd, "boardwright.config.js");
+  const configAbsNew = resolve(cwd, "opendesignr.config.js");
+  const configAbsLegacy = resolve(cwd, "boardwright.config.js");
   const canvasAbs = resolve(cwd, "canvas.html");
 
   const onFsChange = async (path: string) => {
@@ -554,7 +555,7 @@ export async function startDevServer(options: {
     // — chat drawer and comment pins stay alive. Also emit soft reload for
     // any board that was previously mounted, so iframes already showing a
     // renamed/edited board refresh their content.
-    if (path === configAbs) {
+    if (path === configAbsNew || path === configAbsLegacy) {
       scheduleReload("boards");
       scheduleReload("soft");
       return;
@@ -584,7 +585,7 @@ export async function startDevServer(options: {
     }
   };
 
-  app.use("/__boardwright/generate-image", async (req, res) => {
+  app.use("/__opendesignr/generate-image", async (req, res) => {
     if (req.method !== "POST") {
       res.statusCode = 405;
       res.end("Method Not Allowed");
@@ -670,16 +671,16 @@ function renderCanvasHtml(
     /type=(["'])text\/babel\1/g,
     'type="text/bw-jsx"',
   );
-  if (template.indexOf("/__boardwright/bw-runtime.js") === -1) {
+  if (template.indexOf("/__opendesignr/bw-runtime.js") === -1) {
     template = template.replace(
       /(<script[^>]*@babel\/standalone[^>]*><\/script>)/,
-      '$1\n    <script src="/__boardwright/bw-runtime.js"></script>',
+      '$1\n    <script src="/__opendesignr/bw-runtime.js"></script>',
     );
   }
   const board = findBoard(cfg, boardName) ?? cfg.boards[0];
   if (!board) {
     return template.replace(
-      "<!--BOARDWRIGHT:BOARD-->",
+      "<!--OPENDESIGNR:BOARD-->",
       "<!-- no boards configured -->",
     );
   }
@@ -714,14 +715,14 @@ function renderCanvasHtml(
     board.name,
   )}" src="${escapeAttr(board.entry)}"></script>`;
   const bpMeta = activeLabel !== "base"
-    ? `<meta name="boardwright:breakpoint" content="${escapeAttr(activeLabel)}" />`
+    ? `<meta name="opendesignr:breakpoint" content="${escapeAttr(activeLabel)}" />`
     : "";
   const meta =
     UI_FONT_HEAD +
-    `<meta name="boardwright:board" content="${escapeAttr(
+    `<meta name="opendesignr:board" content="${escapeAttr(
       board.name,
     )}" data-width="${effectiveWidth}" data-height="${effectiveHeight}" />` +
-    `<meta name="boardwright:entry" content="${escapeAttr(board.entry)}" />` +
+    `<meta name="opendesignr:entry" content="${escapeAttr(board.entry)}" />` +
     bpMeta +
     layerStateCss(isRender);
   // Render mode (Playwright screenshots, PDF, IR capture) — skip all
@@ -729,14 +730,14 @@ function renderCanvasHtml(
   // SSE) so they don't bleed into the captured output.
   const reload = isRender
     ? ""
-    : `<script src="/__boardwright/reload.js"></script>` +
-      `<script src="/__boardwright/chat-ui.js"></script>` +
-      `<script src="/__boardwright/assets-ui.js"></script>`;
+    : `<script src="/__opendesignr/reload.js"></script>` +
+      `<script src="/__opendesignr/chat-ui.js"></script>` +
+      `<script src="/__opendesignr/assets-ui.js"></script>`;
   return template
-    .replace("<!--BOARDWRIGHT:BOARD-->", paramsBootstrap + boardTag)
-    .replace("<!--BOARDWRIGHT:ANIMATIONS-->", "")
-    .replace("<!--BOARDWRIGHT:META-->", meta)
-    .replace("<!--BOARDWRIGHT:RELOAD-->", reload);
+    .replace("<!--OPENDESIGNR:BOARD-->", paramsBootstrap + boardTag)
+    .replace("<!--OPENDESIGNR:ANIMATIONS-->", "")
+    .replace("<!--OPENDESIGNR:META-->", meta)
+    .replace("<!--OPENDESIGNR:RELOAD-->", reload);
 }
 
 function renderVideoCanvasHtml(
@@ -751,20 +752,20 @@ function renderVideoCanvasHtml(
     /type=(["'])text\/babel\1/g,
     'type="text/bw-jsx"',
   );
-  if (template.indexOf("/__boardwright/bw-runtime.js") === -1) {
+  if (template.indexOf("/__opendesignr/bw-runtime.js") === -1) {
     template = template.replace(
       /(<script[^>]*@babel\/standalone[^>]*><\/script>)/,
-      '$1\n    <script src="/__boardwright/bw-runtime.js"></script>',
+      '$1\n    <script src="/__opendesignr/bw-runtime.js"></script>',
     );
   }
 
   // Canvases scaffolded before videos shipped don't have the ANIMATIONS
   // placeholder; insert one right before the BOARD slot so the rest of the
   // injection works.
-  if (template.indexOf("<!--BOARDWRIGHT:ANIMATIONS-->") === -1) {
+  if (template.indexOf("<!--OPENDESIGNR:ANIMATIONS-->") === -1) {
     template = template.replace(
-      "<!--BOARDWRIGHT:BOARD-->",
-      "<!--BOARDWRIGHT:ANIMATIONS-->\n\n    <!--BOARDWRIGHT:BOARD-->",
+      "<!--OPENDESIGNR:BOARD-->",
+      "<!--OPENDESIGNR:ANIMATIONS-->\n\n    <!--OPENDESIGNR:BOARD-->",
     );
   }
 
@@ -795,31 +796,31 @@ function renderVideoCanvasHtml(
     })};
   })();</script>`;
 
-  // Render-mode meta — Stage checks for <meta name="boardwright:render"> and
+  // Render-mode meta — Stage checks for <meta name="opendesignr:render"> and
   // suppresses chrome (autoplay off, no playback bar, no auto-fit) so frame
   // capture is deterministic.
   const renderMeta = isRender
-    ? `<meta name="boardwright:render" content="1" />`
+    ? `<meta name="opendesignr:render" content="1" />`
     : "";
 
   const meta =
     UI_FONT_HEAD +
-    `<meta name="boardwright:video" content="${escapeAttr(video.name)}" data-width="${video.width}" data-height="${video.height}" data-duration="${video.duration}" data-fps="${video.fps ?? 30}" />` +
-    `<meta name="boardwright:entry" content="${escapeAttr(video.entry)}" />` +
+    `<meta name="opendesignr:video" content="${escapeAttr(video.name)}" data-width="${video.width}" data-height="${video.height}" data-duration="${video.duration}" data-fps="${video.fps ?? 30}" />` +
+    `<meta name="opendesignr:entry" content="${escapeAttr(video.entry)}" />` +
     renderMeta +
     layerStateCss(isRender);
 
   const reload = isRender
     ? ""
-    : `<script src="/__boardwright/reload.js"></script>` +
-      `<script src="/__boardwright/chat-ui.js"></script>` +
-      `<script src="/__boardwright/assets-ui.js"></script>`;
+    : `<script src="/__opendesignr/reload.js"></script>` +
+      `<script src="/__opendesignr/chat-ui.js"></script>` +
+      `<script src="/__opendesignr/assets-ui.js"></script>`;
 
   return template
-    .replace("<!--BOARDWRIGHT:ANIMATIONS-->", animationsTag)
-    .replace("<!--BOARDWRIGHT:BOARD-->", paramsBootstrap + sceneTags + "\n    " + entryTag)
-    .replace("<!--BOARDWRIGHT:META-->", meta)
-    .replace("<!--BOARDWRIGHT:RELOAD-->", reload);
+    .replace("<!--OPENDESIGNR:ANIMATIONS-->", animationsTag)
+    .replace("<!--OPENDESIGNR:BOARD-->", paramsBootstrap + sceneTags + "\n    " + entryTag)
+    .replace("<!--OPENDESIGNR:META-->", meta)
+    .replace("<!--OPENDESIGNR:RELOAD-->", reload);
 }
 
 function escapeAttr(s: string): string {

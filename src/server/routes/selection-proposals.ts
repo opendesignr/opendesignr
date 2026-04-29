@@ -66,7 +66,7 @@ export function installSelectionProposalRoutes(app: RouteMount, cwd: string): vo
     return `p${Date.now().toString(36)}${proposalSeq}`;
   };
 
-  app.use("/__boardwright/selection", async (req, res) => {
+  app.use("/__opendesignr/selection", async (req, res) => {
     res.setHeader("Content-Type", "application/json");
     res.setHeader("Cache-Control", "no-store");
     if (req.method === "GET") {
@@ -92,7 +92,7 @@ export function installSelectionProposalRoutes(app: RouteMount, cwd: string): vo
     sendJson(res, 405, { ok: false, reason: "method not allowed" });
   });
 
-  app.use("/__boardwright/proposals", async (req, res) => {
+  app.use("/__opendesignr/proposals", async (req, res) => {
     await handleProposals(req, res, cwd, currentSelection, proposals, mkProposalId);
   });
 }

@@ -1,11 +1,11 @@
 ---
 name: logo-creator
-description: Use this skill whenever the user asks for a logo, brand mark, wordmark, monogram, icon, or visual identity — for a startup, product, app, project, personal brand, or anything else needing a logo. Use it for requests like "design a logo for X", "I need a brand mark", "create an icon for my app", "make me a logo", or any phrasing where the deliverable is a logo or brand identity element. Optimized for AI-driven design tools like Boardwright where the SVG output must remain editable as separate layers, follow production-grade construction principles (golden ratio, optical correction, pixel-grid alignment), and ship as structured data (SVG + metadata) rather than as files. Trigger this skill even if the user says "quick logo" or "simple logo" — the construction discipline applies regardless of complexity.
+description: Use this skill whenever the user asks for a logo, brand mark, wordmark, monogram, icon, or visual identity — for a startup, product, app, project, personal brand, or anything else needing a logo. Use it for requests like "design a logo for X", "I need a brand mark", "create an icon for my app", "make me a logo", or any phrasing where the deliverable is a logo or brand identity element. Optimized for AI-driven design tools like OpenDesignr where the SVG output must remain editable as separate layers, follow production-grade construction principles (golden ratio, optical correction, pixel-grid alignment), and ship as structured data (SVG + metadata) rather than as files. Trigger this skill even if the user says "quick logo" or "simple logo" — the construction discipline applies regardless of complexity.
 ---
 
 # Logo Creator
 
-A skill for producing production-grade, editable SVG logos for use inside an AI-driven design application (Boardwright, Figma-style). The output is structured data — an SVG string plus brand metadata — that the host app can render, manipulate, and let the user edit layer-by-layer.
+A skill for producing production-grade, editable SVG logos for use inside an AI-driven design application (OpenDesignr, Figma-style). The output is structured data — an SVG string plus brand metadata — that the host app can render, manipulate, and let the user edit layer-by-layer.
 
 ## What makes a logo production-grade
 
@@ -36,9 +36,9 @@ Each phase has its own section below.
 
 Before generating anything, you need: brand name (exact spelling and capitalization), sector/industry, brand personality (3-5 adjectives), and any hard constraints (must use color X, must avoid imagery Y, must work as a 16px favicon, etc.).
 
-**If the conversation already contains this information, do not ask again — extract it.** Boardwright is an AI design app where the user is mid-flow; re-asking what they already told the system is friction.
+**If the conversation already contains this information, do not ask again — extract it.** OpenDesignr is an AI design app where the user is mid-flow; re-asking what they already told the system is friction.
 
-**If information is missing, use the Boardwright question MCP tools** — never use prose bullet questions, never fall back to the built-in `AskUserQuestion`. Pick the right tool:
+**If information is missing, use the OpenDesignr question MCP tools** — never use prose bullet questions, never fall back to the built-in `AskUserQuestion`. Pick the right tool:
 
 - `mcp__bwc__ask_questions` (preferred) — when you have 2+ questions queued (the standard logo brief: industry → personality → logo type). One card, progress dots, auto-advance, back-nav. Input: `questions: [{question, options: string[], allowSkip?, allowOther?}, ...]`. Returns all answers in order.
 - `mcp__bwc__pick_option` — single question, or a follow-up whose content genuinely depends on a previous answer. Input: `question`, `options: string[]`, optional `allowSkip` / `allowOther`.
@@ -72,7 +72,7 @@ Generate **three genuinely different directions**, not three variations on a the
 - **Tonality**: bold / refined / playful / technical / classical
 - **Density**: minimal (1-2 elements) / structured (3-5 elements) / detailed
 
-Present each direction as a labeled SVG with a one-line rationale. Return three SVG blocks inline in the response so Boardwright's chat drawer renders them. Each SVG must be self-contained and follow the construction rules in `references/construction.md`.
+Present each direction as a labeled SVG with a one-line rationale. Return three SVG blocks inline in the response so OpenDesignr's chat drawer renders them. Each SVG must be self-contained and follow the construction rules in `references/construction.md`.
 
 After presenting the three directions, ask the user which one to refine using `mcp__bwc__pick_option` with the three direction names as options (plus `allowOther: true` so they can request a hybrid). Do not refine all three — that wastes the user's attention.
 
@@ -117,7 +117,7 @@ After construction, review the SVG against the **production checklist** in `refe
 
 ## Phase 4: Output
 
-Return the result as structured data, not as a file. Boardwright consumes this directly. Format:
+Return the result as structured data, not as a file. OpenDesignr consumes this directly. Format:
 
 ```
 **[Brand name] — [Direction name]**
@@ -145,18 +145,18 @@ Return the result as structured data, not as a file. Boardwright consumes this d
 - Variants suggested: [list — e.g., "monochrome white-on-dark", "icon-only square", "horizontal lockup"]
 ```
 
-The metadata is **not optional**. Boardwright (or any host design app) needs it to:
+The metadata is **not optional**. OpenDesignr (or any host design app) needs it to:
 - Build the brand color tokens panel
 - Suggest related design system colors
 - Render the wordmark in alternate sizes
 - Show clear-space guides
 - Warn the user when the logo is placed below minimum size
 
-### Materializing into the Boardwright canvas (optional)
+### Materializing into the OpenDesignr canvas (optional)
 
-If the user is in a Boardwright canvas and wants the logo to live as an editable component (not just SVG text in chat), offer to insert it. The canvas has two natural homes:
+If the user is in a OpenDesignr canvas and wants the logo to live as an editable component (not just SVG text in chat), offer to insert it. The canvas has two natural homes:
 
-- A new dedicated board (`boardwright add <name> -w 600 -h 600`) — good when the logo is the deliverable.
+- A new dedicated board (`opendesignr add <name> -w 600 -h 600`) — good when the logo is the deliverable.
 - An existing board, dropped where the user has selected — use `mcp__bwc__insert_component` after creating a component file under `components/Logo<Brand>.jsx` that exports the SVG via `window.Logo<Brand>`. Reconcile fill colors with `tokens/tokens.json` (consult `boardwright-tokens`) rather than hardcoding hexes when the canvas already has a token system.
 
 Ask the user via `mcp__bwc__pick_option` whether they want it as a new board, inserted into the current selection, or only kept inline in chat. Do not silently materialize.
@@ -179,7 +179,7 @@ Never silently rewrite the whole logo when the user asks for a small change. If 
 ## What this skill does not do
 
 - **Does not write to disk on its own.** No `present_files`, no file outputs in chat. Output is SVG + metadata as text in the response. Materialization into a canvas board/component happens only after explicit user opt-in (see Phase 4).
-- **Does not generate raster images.** No PNG, no favicon export. The host app handles raster export from the SVG (Boardwright: `boardwright render --board <name>`).
+- **Does not generate raster images.** No PNG, no favicon export. The host app handles raster export from the SVG (OpenDesignr: `opendesignr render --board <name>`).
 - **Does not produce mockups** (logo on a t-shirt, business card, etc.). Out of scope; that is presentation, not logo construction.
 - **Does not copy real brand logos.** Even if asked. Reference logos can inspire direction names ("a wordmark like Stripe's") but the actual marks must be original.
 - **Does not handle full brand systems** (color palettes for an entire app, full type scales, illustrations). The brand metadata is logo-adjacent only — colors used in this logo, type used in this logo. A separate brand-system skill would handle the rest.

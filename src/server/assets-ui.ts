@@ -20,7 +20,7 @@ export const ASSETS_UI_SCRIPT = String.raw`
   }
 
   function refresh() {
-    return fetch('/__boardwright/assets.json')
+    return fetch('/__opendesignr/assets.json')
       .then(function (r) { return r.json(); })
       .then(function (j) {
         state.items = (j && j.items) ? j.items : [];
@@ -55,7 +55,7 @@ export const ASSETS_UI_SCRIPT = String.raw`
   }
 
   function remove(absPath) {
-    return fetch('/__boardwright/assets', {
+    return fetch('/__opendesignr/assets', {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ path: absPath }),
@@ -67,7 +67,7 @@ export const ASSETS_UI_SCRIPT = String.raw`
   }
 
   function rename(fromAbs, toName) {
-    return fetch('/__boardwright/assets/rename', {
+    return fetch('/__opendesignr/assets/rename', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ from: fromAbs, to: toName }),

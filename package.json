@@ -1,9 +1,10 @@
 {
-  "name": "boardwright",
+  "name": "opendesignr",
   "version": "0.2.0",
   "description": "Zero-build React canvas CLI for AI agents. Scaffold boards, live-edit JSX, export PNG via Playwright.",
   "type": "module",
   "bin": {
+    "opendesignr": "./dist/cli.js",
     "boardwright": "./dist/cli.js"
   },
   "files": [
@@ -36,13 +37,13 @@
   ],
   "author": "Ahmet Gül <ahmet.gul.0@yandex.com>",
   "license": "Apache-2.0",
-  "homepage": "https://github.com/sydneyfunnelAIO/boardwright#readme",
+  "homepage": "https://github.com/opendesignr/opendesignr#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/sydneyfunnelAIO/boardwright.git"
+    "url": "git+https://github.com/opendesignr/opendesignr.git"
   },
   "bugs": {
-    "url": "https://github.com/sydneyfunnelAIO/boardwright/issues"
+    "url": "https://github.com/opendesignr/opendesignr/issues"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.2.114",

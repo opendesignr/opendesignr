@@ -43,7 +43,7 @@ export async function prepareRenderedPage(
     if (root) root.style.transform = "none";
     document.body.style.padding = "0";
     document.body.style.background = background ?? "#ffffff";
-    const hud = document.getElementById("boardwright-hud");
+    const hud = document.getElementById("opendesignr-hud");
     if (hud) hud.style.display = "none";
   }, opts.background ?? "#ffffff");
   log("waitForBoardMotion (__bwMotion.ready)");

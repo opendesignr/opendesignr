@@ -4,10 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "boardwright serve",
-    "render": "boardwright render"
+    "dev": "opendesignr serve",
+    "render": "opendesignr render"
   },
   "devDependencies": {
-    "boardwright": "*"
+    "opendesignr": "*"
   }
 }

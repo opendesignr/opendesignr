@@ -1,4 +1,4 @@
-// Boardwright canvas runtime served at /__boardwright/bw-runtime.js.
+// Boardwright canvas runtime served at /__opendesignr/bw-runtime.js.
 //
 // This module exports the runtime as a single string so tsup bundles it
 // into dist/cli.js. Serving it from the dev-server (not the user's cwd)

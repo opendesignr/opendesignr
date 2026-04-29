@@ -189,7 +189,7 @@ export const OVERVIEW_SELECTION_ACTIONS_SCRIPT = String.raw`
             loc: tweakTarget.info.loc || null,
             text: tweakTarget.info.loc ? null : original,
           };
-          fetch('/__boardwright/source-op', {
+          fetch('/__opendesignr/source-op', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({

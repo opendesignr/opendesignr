@@ -95,7 +95,7 @@ These mean the logo is not production-grade. Fix before output.
 
 ### 16. Letterform modifications are documented
 - [ ] If the wordmark uses custom letterform mods, they are described in metadata
-- [ ] If colors are custom-named (e.g., "Boardwright Indigo"), the name is in metadata
+- [ ] If colors are custom-named (e.g., "OpenDesignr Indigo"), the name is in metadata
 
 ## Final review (one pass)
 

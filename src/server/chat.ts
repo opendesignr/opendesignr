@@ -32,6 +32,7 @@ import {
   cancelQuestionsForJob,
   resolveQuestion,
 } from "./chat/ask-registry.js";
+import { readEnv } from "../env-alias.js";
 
 export type { ChatContext } from "./chat/types.js";
 export { MAIN_SYSTEM_APPEND } from "./chat/prompts.js";
@@ -317,11 +318,15 @@ function authSnapshot(): Record<string, unknown> {
       env: process.env.NVIDIA_API_KEY ?? process.env.NVIDIA_NIM_API_KEY,
       envName: process.env.NVIDIA_API_KEY ? "NVIDIA_API_KEY" : process.env.NVIDIA_NIM_API_KEY ? "NVIDIA_NIM_API_KEY" : undefined,
     }),
-    opencode: authEntry({
-      stored: creds.opencode_api_key,
-      env: process.env.BOARDWRIGHT_OPENCODE_API_KEY,
-      envName: "BOARDWRIGHT_OPENCODE_API_KEY",
-    }),
+    opencode: (() => {
+      const envKey = readEnv("OPENDESIGNR_OPENCODE_API_KEY", "BOARDWRIGHT_OPENCODE_API_KEY");
+      const envName = process.env.OPENDESIGNR_OPENCODE_API_KEY
+        ? "OPENDESIGNR_OPENCODE_API_KEY"
+        : process.env.BOARDWRIGHT_OPENCODE_API_KEY
+          ? "BOARDWRIGHT_OPENCODE_API_KEY"
+          : undefined;
+      return authEntry({ stored: creds.opencode_api_key, env: envKey, envName });
+    })(),
     codex: {
       apiKey: authEntry({
         stored: creds.openai_api_key,
@@ -354,19 +359,21 @@ function authEntry(input: {
 }
 
 function envSnapshot(): Record<string, boolean> {
+  const has = (newKey: string, oldKey: string): boolean =>
+    !!process.env[newKey] || !!process.env[oldKey];
   return {
     ANTHROPIC_API_KEY: !!process.env.ANTHROPIC_API_KEY,
-    BOARDWRIGHT_CLAUDE_MODEL: !!process.env.BOARDWRIGHT_CLAUDE_MODEL,
+    OPENDESIGNR_CLAUDE_MODEL: has("OPENDESIGNR_CLAUDE_MODEL", "BOARDWRIGHT_CLAUDE_MODEL"),
     OPENAI_API_KEY: !!process.env.OPENAI_API_KEY,
-    BOARDWRIGHT_CODEX_USE_API_KEY: !!process.env.BOARDWRIGHT_CODEX_USE_API_KEY,
-    BOARDWRIGHT_CODEX_MODEL: !!process.env.BOARDWRIGHT_CODEX_MODEL,
+    OPENDESIGNR_CODEX_USE_API_KEY: has("OPENDESIGNR_CODEX_USE_API_KEY", "BOARDWRIGHT_CODEX_USE_API_KEY"),
+    OPENDESIGNR_CODEX_MODEL: has("OPENDESIGNR_CODEX_MODEL", "BOARDWRIGHT_CODEX_MODEL"),
     NVIDIA_API_KEY: !!process.env.NVIDIA_API_KEY,
     NVIDIA_NIM_API_KEY: !!process.env.NVIDIA_NIM_API_KEY,
-    BOARDWRIGHT_NVIDIA_MODEL: !!process.env.BOARDWRIGHT_NVIDIA_MODEL,
-    BOARDWRIGHT_NVIDIA_BASE_URL: !!process.env.BOARDWRIGHT_NVIDIA_BASE_URL,
-    BOARDWRIGHT_OPENCODE_API_KEY: !!process.env.BOARDWRIGHT_OPENCODE_API_KEY,
-    BOARDWRIGHT_OPENCODE_MODEL: !!process.env.BOARDWRIGHT_OPENCODE_MODEL,
-    BOARDWRIGHT_OPENCODE_BASE_URL: !!process.env.BOARDWRIGHT_OPENCODE_BASE_URL,
+    OPENDESIGNR_NVIDIA_MODEL: has("OPENDESIGNR_NVIDIA_MODEL", "BOARDWRIGHT_NVIDIA_MODEL"),
+    OPENDESIGNR_NVIDIA_BASE_URL: has("OPENDESIGNR_NVIDIA_BASE_URL", "BOARDWRIGHT_NVIDIA_BASE_URL"),
+    OPENDESIGNR_OPENCODE_API_KEY: has("OPENDESIGNR_OPENCODE_API_KEY", "BOARDWRIGHT_OPENCODE_API_KEY"),
+    OPENDESIGNR_OPENCODE_MODEL: has("OPENDESIGNR_OPENCODE_MODEL", "BOARDWRIGHT_OPENCODE_MODEL"),
+    OPENDESIGNR_OPENCODE_BASE_URL: has("OPENDESIGNR_OPENCODE_BASE_URL", "BOARDWRIGHT_OPENCODE_BASE_URL"),
   };
 }
 

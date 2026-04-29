@@ -65,7 +65,7 @@ async function main() {
   const boardPath = join(cwd, "boards/principles.jsx");
   await fs.writeFile(boardPath, BOARD_CONTENT, "utf8");
   // Register board in config — scaffold's config may not list "principles".
-  const configPath = join(cwd, "boardwright.config.js");
+  const configPath = join(cwd, "opendesignr.config.js");
   const configRaw = await fs.readFile(configPath, "utf8");
   if (!configRaw.includes("principles")) {
     const patched = configRaw.replace(/boards\s*:\s*\[/, 'boards: [\n    { name: "principles", entry: "boards/principles.jsx", width: 800, height: 600 },');
@@ -74,7 +74,7 @@ async function main() {
 
   const port = 9474;
   const server = spawn(process.execPath, [CLI, "serve", "--port", String(port)], {
-    cwd, env: { ...process.env, BOARDWRIGHT_NO_SKILLS: "1" },
+    cwd, env: { ...process.env, OPENDESIGNR_NO_SKILLS: "1" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   server.stderr.on("data", (d) => process.stderr.write("[srv] " + d));
@@ -129,7 +129,7 @@ async function main() {
     console.log("BASELINE_TRANSFORMS", baselineTransforms);
 
     // Apply patch with instanceKey = "01".
-    const resp = await fetch(`http://localhost:${port}/__boardwright/patch-style`, {
+    const resp = await fetch(`http://localhost:${port}/__opendesignr/patch-style`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

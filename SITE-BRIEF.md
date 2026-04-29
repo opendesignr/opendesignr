@@ -1,7 +1,7 @@
-# Boardwright — Marketing Site Build Brief
+# OpenDesignr — Marketing Site Build Brief
 
 **Audience of this document:** an AI coding agent (Claude, Codex, Cursor, etc.)
-that will build the full production marketing site for Boardwright in one shot.
+that will build the full production marketing site for OpenDesignr in one shot.
 
 **Your job:** ship a complete, production-grade static site. Zero placeholder
 `lorem ipsum`. Zero "coming soon". Every section below exists on the final
@@ -25,7 +25,7 @@ and in `DESIGN.md` (adjacent file, authoritative for visual tokens).
   custom properties and a Tailwind theme extension that reads them.
 - Every image slot has an **exact generation prompt** ready to paste into
   your image tool. Generate them, save under `/public/og/`, wire them in.
-- Hero render uses a literal Boardwright canvas screenshot style — the site
+- Hero render uses a literal OpenDesignr canvas screenshot style — the site
   demonstrates the tool by looking like its own output.
 - Ship SEO (meta, OG, twitter, sitemap.xml, robots.txt), a11y
   (axe-clean, focus states match `DESIGN.md` §4 focus ring), performance
@@ -33,11 +33,11 @@ and in `DESIGN.md` (adjacent file, authoritative for visual tokens).
 
 ---
 
-## 1. What Boardwright actually is
+## 1. What OpenDesignr actually is
 
 One-sentence pitch (use verbatim in hero subhead):
 
-> **Boardwright is a zero-build React canvas CLI for AI agents — scaffold a design project, live-edit JSX with auto-reload, export pixel-perfect PNGs, and let an agent drive the whole loop over MCP.**
+> **OpenDesignr is a zero-build React canvas CLI for AI agents — scaffold a design project, live-edit JSX with auto-reload, export pixel-perfect PNGs, and let an agent drive the whole loop over MCP.**
 
 ### The problem it solves
 
@@ -47,7 +47,7 @@ Framer, Sketch, even Penpot — forces an agent to juggle file formats,
 plugin APIs, or headless renderers. The agent never gets to *see* what it
 just built.
 
-Boardwright flips the contract:
+OpenDesignr flips the contract:
 
 1. **The canvas is a folder of files.** Boards are `.jsx`. Tokens are `.json`.
    An agent can `grep` to understand the surface area.
@@ -58,7 +58,7 @@ Boardwright flips the contract:
    back a PNG *and* the file path — it literally sees the pixels it just
    produced and can iterate.
 
-This is the loop the industry kept trying to simulate. Boardwright builds
+This is the loop the industry kept trying to simulate. OpenDesignr builds
 it directly.
 
 ### Who it's for (in priority order)
@@ -72,7 +72,7 @@ it directly.
 
 Explicit non-audience: Figma power users shipping multiplayer UI specs,
 production component libraries, or design-system-as-service teams. Those
-tools exist and are good; Boardwright isn't competing.
+tools exist and are good; OpenDesignr isn't competing.
 
 ### The eight load-bearing features
 
@@ -86,12 +86,12 @@ Each gets its own site section. Numbers map to § 5 (site structure).
 | 4 | **Pixel-perfect PNG export** | "Shared Playwright Chromium, per-board `clip`, any `deviceScaleFactor`. CI-ready." |
 | 5 | **MCP server for agents** | "Stdio MCP with `list_boards`, `get_tokens`, `render_board`, `select_by_description`, `patch_selected_style`, and fourteen more tools. The agent sees the pixels it just produced." |
 | 6 | **Chat drawer in the canvas** | "Ships with a first-class chat UI that speaks to Claude via the Agent SDK — no API key needed, reuses your Claude Code subscription." |
-| 7 | **Design systems + skills** | "69 curated DESIGN.md templates, auto-loaded agent skills (`boardwright-system`, `boardwright-tokens`, `dotlottie-web`), and a catalog of community skills installable via CLI." |
+| 7 | **Design systems + skills** | "69 curated DESIGN.md templates, auto-loaded agent skills (`opendesignr-system`, `opendesignr-tokens`, `dotlottie-web`), and a catalog of community skills installable via CLI." |
 | 8 | **Handoff + export bundles** | "Pack a board into a directory with JSX, tokens, shared components, a render PNG, and a `bundle.md`. Drop it into a Claude Code session on your production repo and ask it to port." |
 
 ### Motion + video layer (worth its own mention)
 
-Boardwright also ships a **video composition engine**: scenes, `motion.jsx`
+OpenDesignr also ships a **video composition engine**: scenes, `motion.jsx`
 helpers, keyframed interpolation, and export to **MP4, GIF, or frame
 sequence** via Playwright + ffmpeg. This is unusual for a "canvas tool"
 — call it out in the motion section (§ 5.9).
@@ -99,23 +99,23 @@ sequence** via Playwright + ffmpeg. This is unusual for a "canvas tool"
 ### CLI surface area (reference for docs page)
 
 ```
-boardwright init [dir] [--force] [--no-skills]
-boardwright serve [--port N]
-boardwright render [--board X] [--out DIR] [--scale N] [--motion-at start|end|MS]
-boardwright add NAME [--from TEMPLATE]
-boardwright duplicate SRC DST
-boardwright rename SRC DST
-boardwright resize NAME WxH
-boardwright remove NAME
-boardwright handoff NAME --target "description"
-boardwright import <path-or-url>
-boardwright breakpoint add|remove|list
-boardwright auth
-boardwright skills install|list|remove|catalog|refresh-builtin
-boardwright design-system catalog|add <slug>|new <name>|list|remove <name>
-boardwright video add|remove|rename|add-scene|remove-scene|list|export
-boardwright export NAME --format png|jpeg|pdf|frames|gif|mp4|zip|agent|html|react|figma|vite|next
-boardwright mcp [--cwd DIR]
+opendesignr init [dir] [--force] [--no-skills]
+opendesignr serve [--port N]
+opendesignr render [--board X] [--out DIR] [--scale N] [--motion-at start|end|MS]
+opendesignr add NAME [--from TEMPLATE]
+opendesignr duplicate SRC DST
+opendesignr rename SRC DST
+opendesignr resize NAME WxH
+opendesignr remove NAME
+opendesignr handoff NAME --target "description"
+opendesignr import <path-or-url>
+opendesignr breakpoint add|remove|list
+opendesignr auth
+opendesignr skills install|list|remove|catalog|refresh-builtin
+opendesignr design-system catalog|add <slug>|new <name>|list|remove <name>
+opendesignr video add|remove|rename|add-scene|remove-scene|list|export
+opendesignr export NAME --format png|jpeg|pdf|frames|gif|mp4|zip|agent|html|react|figma|vite|next
+opendesignr mcp [--cwd DIR]
 ```
 
 ### Technical non-negotiables (link them on the site, don't hide)
@@ -166,7 +166,7 @@ Disallowed:
 
 ### Tone of code blocks
 
-The site should feel like it *is* a Boardwright board. Use monospace
+The site should feel like it *is* a OpenDesignr board. Use monospace
 liberally in hero, features, CLI section. Put real commands, real file
 paths (`boards/og-card.jsx`, `tokens/tokens.json`), real output snippets.
 
@@ -203,7 +203,7 @@ Routes (Next.js App Router assumed):
 ```
 /                   → Long-form homepage (all sections below)
 /docs               → Single-page CLI reference + quickstart (markdown rendered)
-/mcp                → "Use Boardwright from Claude Code" page (install snippet + tool reference)
+/mcp                → "Use OpenDesignr from Claude Code" page (install snippet + tool reference)
 /legal/privacy      → Minimal privacy page (no tracking beyond Plausible if added)
 /legal/license      → MIT license, verbatim
 ```
@@ -240,7 +240,7 @@ prompt (if any)**.
 ### 5.1 Nav
 
 - Fixed top, 64px tall, `--bw-bg-0` at 82% alpha + `backdrop-filter: blur(10px)`, bottom border `--bw-line-subtle`.
-- Left: wordmark `Boardwright` in Geist 18px/600 + a ✦ mark in IKB immediately preceding, 22px.
+- Left: wordmark `OpenDesignr` in Geist 18px/600 + a ✦ mark in IKB immediately preceding, 22px.
 - Center-right nav links: `Docs` · `MCP` · `GitHub`.
 - Right: **Get started** primary button (IKB) linking to `#quickstart`.
 - Mobile: hamburger → full-sheet menu, same links.
@@ -266,7 +266,7 @@ Headline (display, clamp(48px, 7vw, 80px), weight 600, tracking -0.03em):
   Your agent has a sketchbook now.
 
 Subhead (20px, 1.5 line-height, `fg-muted`, max-width 56ch):
-  Boardwright is a zero-build React canvas CLI. Scaffold a design
+  OpenDesignr is a zero-build React canvas CLI. Scaffold a design
   project, live-edit JSX in the browser, and let Claude or Codex drive
   the whole render loop over MCP.
 
@@ -274,7 +274,7 @@ Primary CTA:   Get started   (IKB filled)
 Secondary CTA: View on GitHub → (ghost)
 
 Below the CTAs, a mono terminal chip:
-  $ npx boardwright init my-canvas
+  $ npx opendesignr init my-canvas
 
 Under the chip, 11.5px mono text, `fg-subtle`:
   macOS · Linux · Windows · Node ≥ 20 · MIT
@@ -319,7 +319,7 @@ Paragraph (17px body, `fg-muted`):
   or headless renderers. The agent never gets to see what it just built.
 
 Paragraph (17px, `fg`):
-  Boardwright flips the contract: the canvas is a folder of .jsx files,
+  OpenDesignr flips the contract: the canvas is a folder of .jsx files,
   transpilation happens in the browser, and render is one MCP call. The
   agent reads pixels back and iterates. That's the whole loop.
 ```
@@ -398,7 +398,7 @@ Small print (mono 12px, fg-subtle):
 > Left side: a stylized file icon labeled 'boards/hello.jsx' with a
 > small pencil edit indicator. Middle: a horizontal pipe drawn in
 > International Klein Blue (#002FA7) with three glowing dots travelling
-> along it left-to-right, labeled 'SSE /__boardwright/events'. Right
+> along it left-to-right, labeled 'SSE /__opendesignr/events'. Right
 > side: a browser window frame showing a half-rendered artboard with a
 > faint 'reloading' overlay. Below the pipe, tiny warm-black handwritten
 > annotations: '~100ms', 'state preserved'. No gradients, flat colors,
@@ -471,9 +471,9 @@ Body: A single shared Playwright browser instance opens your board,
       returns both the image bytes and the saved path — so an agent can
       literally see the pixels it just produced.
 Commands (mono, stacked):
-  $ boardwright render
-  $ boardwright render --board og-card --scale 2
-  $ boardwright export og-card --format mp4 --motion-duration 1200
+  $ opendesignr render
+  $ opendesignr render --board og-card --scale 2
+  $ opendesignr export og-card --format mp4 --motion-duration 1200
 ```
 
 **Image slot — "three exports row"**:
@@ -504,7 +504,7 @@ list of MCP tools rendered as a mono catalog.
 ```
 Eyebrow: 05 · MCP
 H2: Your agent drives the canvas natively.
-Body: Boardwright ships an MCP server — stdio transport, 20+ tools. Claude
+Body: OpenDesignr ships an MCP server — stdio transport, 20+ tools. Claude
       Code picks it up from `~/.claude.json`. Ask your agent "render the
       og-card and show me" and it will call render_board, get the PNG
       back, see it, and suggest edits. Selection tools let it point at a
@@ -515,8 +515,8 @@ Install snippet (mono block, paper frame):
   // ~/.claude.json
   {
     "mcpServers": {
-      "boardwright": {
-        "command": "boardwright",
+      "opendesignr": {
+        "command": "opendesignr",
         "args": ["mcp", "--cwd", "/abs/path/to/your/canvas"]
       }
     }
@@ -556,7 +556,7 @@ Body: The browser ships a full chat UI that speaks to Claude through
       @anthropic-ai/claude-agent-sdk — reusing your Claude Code
       subscription credentials. Auto-loads the skills in your canvas's
       .claude/skills/ so Claude knows the house rules before you type a
-      single word. Or run `boardwright auth` to plug in your own
+      single word. Or run `opendesignr auth` to plug in your own
       ANTHROPIC_API_KEY.
 ```
 
@@ -572,7 +572,7 @@ Body: The browser ships a full chat UI that speaks to Claude through
 > small inline render thumbnail of an artboard; (3) another user bubble;
 > (4) another assistant reply with a mono code block preview. At the
 > bottom, a chat input with a monospace placeholder '/' command hint and
-> a send button in IKB. Top of drawer shows a small 'boardwright' header
+> a send button in IKB. Top of drawer shows a small 'opendesignr' header
 > with a ✦ glyph. Behind the drawer, a faded overview with 3 artboards
 > visible. Geist font throughout. No gradients, flat colors, warm-black
 > ink. Aspect 4:5, 1200×1500, clean screenshot style."
@@ -591,26 +591,26 @@ systems. Each card is `bw-card` styled with an icon + copy + mini list.
 ```
 Title: Skills (SKILL.md)
 Body: Every canvas scaffolds with bundled skills the agent auto-loads:
-      boardwright-system (canvas mechanics), boardwright-tokens (no
+      opendesignr-system (canvas mechanics), opendesignr-tokens (no
       hardcoded colors), dotlottie-web (Lottie runtime), and
-      boardwright-export-consumer (port a bundle anywhere).
+      opendesignr-export-consumer (port a bundle anywhere).
 Sub-actions (mono):
-  boardwright skills catalog
-  boardwright skills install <name>
+  opendesignr skills catalog
+  opendesignr skills install <name>
 ```
 
 **Copy right card (Design systems):**
 
 ```
 Title: 69 curated DESIGN.md templates
-Body: Pick a style once. `boardwright ds add linear.app` drops a full
+Body: Pick a style once. `opendesignr ds add linear.app` drops a full
       design brief into ./design-systems/. Point the chat drawer at it
       and every board that follows respects the same palette, type, and
       component rules.
 Sub-actions (mono):
-  boardwright ds catalog
-  boardwright ds add stripe
-  boardwright ds new my-brand
+  opendesignr ds catalog
+  opendesignr ds add stripe
+  opendesignr ds new my-brand
 ```
 
 **Image slot — "skills constellation"** (decorative, place above the two
@@ -618,9 +618,9 @@ cards as a divider illustration, full-width 1440×240):
 
 > **Image prompt:** "Horizontal decorative banner on warm paper (#FBFAF6)
 > showing a loose constellation of rounded rectangular 'card' shapes,
-> each containing a tiny label: 'boardwright-system', 'dotlottie-web',
+> each containing a tiny label: 'opendesignr-system', 'dotlottie-web',
 > 'frontend-design', 'react-best-practices', 'web-design-guidelines',
-> 'linear.app', 'stripe.com', 'notion.so', 'boardwright-tokens'. Cards
+> 'linear.app', 'stripe.com', 'notion.so', 'opendesignr-tokens'. Cards
 > are connected by thin warm-black line segments forming an irregular
 > network. Three of the cards are highlighted with an International
 > Klein Blue (#002FA7) 1px border and a subtle blue glow. Background
@@ -642,7 +642,7 @@ directory tree visual.
 ```
 Eyebrow: 08 · handoff
 H2: When it's ready, pack it and ship it.
-Body: `boardwright handoff og-card --target "marketing hero"` writes a
+Body: `opendesignr handoff og-card --target "marketing hero"` writes a
       self-contained directory: the board JSX, the token snapshot, any
       shared components, a pixel-true PNG, and a bundle.md with a ready-
       to-paste prompt template. Drop it into a Claude Code session on
@@ -682,9 +682,9 @@ Body: Boards animate. Add a scene, interpolate values across a timeline
       sequence. The App Store trailer, the OG GIF, and the still image
       live in the same project and share the same tokens.
 Commands (mono):
-  boardwright video add trailer --width 1920 --height 1080
-  boardwright video add-scene trailer:intro
-  boardwright export trailer --format mp4 --motion-duration 4000 --fps 30
+  opendesignr video add trailer --width 1920 --height 1080
+  opendesignr video add-scene trailer:intro
+  opendesignr export trailer --format mp4 --motion-duration 4000 --fps 30
 ```
 
 **Image slot — "filmstrip"**:
@@ -741,13 +741,13 @@ H2: Four lines. Two minutes.
 **Terminal content (exact):**
 
 ```
-$ npx boardwright init my-canvas
+$ npx opendesignr init my-canvas
   ✓ scaffolded my-canvas/
 $ cd my-canvas && npm install
   ✓ playwright installed
-$ boardwright serve
+$ opendesignr serve
   ✓ listening on http://localhost:8765
-$ boardwright render
+$ opendesignr render
   ✓ wrote out/hello.png (1320×2868)
 ```
 
@@ -782,20 +782,20 @@ card inside.
 
 ```
 Q: Is this a Figma replacement?
-A: No. Figma is a multiplayer design platform. Boardwright is a canvas
+A: No. Figma is a multiplayer design platform. OpenDesignr is a canvas
    for a single developer (or agent) to produce static and motion
    renders from code. If you need comments, prototypes, or a team
    handoff tool, use Figma. If you need an agent to edit a file and see
-   the result, use Boardwright.
+   the result, use OpenDesignr.
 
 Q: Do I need an API key?
 A: No. The default chat drawer reuses your existing Claude Code
-   subscription via the Agent SDK. Run `boardwright auth` if you'd
+   subscription via the Agent SDK. Run `opendesignr auth` if you'd
    rather supply an explicit ANTHROPIC_API_KEY.
 
 Q: Does it work with Codex / Cursor / other agents?
 A: Yes via MCP. Any agent that speaks the Model Context Protocol can
-   drive Boardwright. The package even bundles both the OpenAI and
+   drive OpenDesignr. The package even bundles both the OpenAI and
    Anthropic SDKs so custom providers slot in without forks.
 
 Q: Why no bundler?
@@ -810,7 +810,7 @@ A: Absolutely. The overview with live sliders, the `render` command, and
    Lots of people ship App Store screenshots this way.
 
 Q: How do I install it?
-A: npm install -g boardwright  ·  or  ·  npx boardwright init my-canvas
+A: npm install -g opendesignr  ·  or  ·  npx opendesignr init my-canvas
 
 Q: What does it cost?
 A: Free. MIT license. If you use the chat drawer, you pay for Claude
@@ -818,7 +818,7 @@ A: Free. MIT license. If you use the chat drawer, you pay for Claude
 
 Q: Is there a GUI to create boards?
 A: No, and that's on purpose. Boards are files. Files are the UI. Use
-   `boardwright add <name>` or tell your agent to add one.
+   `opendesignr add <name>` or tell your agent to add one.
 ```
 
 No image.
@@ -833,10 +833,10 @@ column 720px, big headline, single primary button, one mono line below.
 **Copy:**
 
 ```
-H2 (40px, 600): Your next board is a `boardwright init` away.
+H2 (40px, 600): Your next board is a `opendesignr init` away.
 Primary button: Get started on GitHub →   (IKB filled)
 Mono line below (13px, fg-muted):
-  $ npx boardwright init my-canvas
+  $ npx opendesignr init my-canvas
 ```
 
 **Image slot — "✦ mark standalone"** (small, centered above headline,
@@ -864,7 +864,7 @@ surface, `--bw-line-subtle` top border, 48px vertical padding.
 3. Community: GitHub · Issues · Discussions · RSS feed of releases
 4. Legal: License · Privacy · Built by [Ahmet Gül](https://github.com/ahmetbgul)
 
-Bottom bar: `© 2026 · MIT · Made with Boardwright.` (last phrase is
+Bottom bar: `© 2026 · MIT · Made with OpenDesignr.` (last phrase is
 genuinely true — hero mockups can be re-rendered by the project itself).
 
 ---
@@ -881,7 +881,7 @@ applicable, but restyle to match the brand):
 2. Quickstart (duplicate of homepage quickstart but with more exposition)
 3. CLI reference — every command from § 1 CLI surface, with flags and an
    example. Render as `<dl>`-style rows, Geist Mono for commands.
-4. `boardwright.config.js` reference
+4. `opendesignr.config.js` reference
 5. Writing a board (JSX, window.* globals, T.* tokens)
 6. BOARD_CONTROLS (live sliders)
 7. Design systems (DESIGN.md)
@@ -916,7 +916,7 @@ Three-part page:
 > rounded boxes in a horizontal row connected by International Klein
 > Blue (#002FA7) lines. Left box labeled 'Claude Code' showing a
 > stylized terminal prompt icon. Middle box labeled 'MCP (stdio)' with a
-> small bi-directional arrow icon. Right box labeled 'Boardwright
+> small bi-directional arrow icon. Right box labeled 'OpenDesignr
 > canvas' showing three miniature artboards stacked. Underneath, tiny
 > warm-black handwritten annotations: 'list_boards', 'render_board',
 > 'patch_selected_style', 'watch_url'. Geist Mono font on labels. Flat
@@ -932,8 +932,8 @@ Ship three OG cards, 1200×630 each, reusing site design (not separately
 branded):
 
 - `/public/og/default.png` — wordmark + tagline + ✦
-- `/public/og/docs.png` — title "Boardwright · Docs" + mono list of section names
-- `/public/og/mcp.png` — title "Boardwright · MCP" + the three-box diagram reused
+- `/public/og/docs.png` — title "OpenDesignr · Docs" + mono list of section names
+- `/public/og/mcp.png` — title "OpenDesignr · MCP" + the three-box diagram reused
 
 Generate via the same prompt style or by rendering static pages at build
 time (Next.js `opengraph-image.tsx` is the cleanest path).
@@ -997,7 +997,7 @@ Use this as the final build checklist. Ship nothing until every box ticks.
 ## 11. Deploy
 
 Target: **Vercel** (Next.js) or **Cloudflare Pages** (Astro). Domain:
-`boardwright.dev` (assume DNS provisioned; if not, deploy to the
+`opendesignr.dev` (assume DNS provisioned; if not, deploy to the
 preview URL and hand back the target domain's DNS records in the
 README).
 

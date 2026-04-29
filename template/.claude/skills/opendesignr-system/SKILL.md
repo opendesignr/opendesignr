@@ -1,18 +1,18 @@
 ---
-name: boardwright-system
-description: How the Boardwright canvas actually works. Invoke whenever the user asks you to design, add, copy, rename, resize, remove, or render a board or video; write a video composition, animation, scene, or motion sequence; edit JSX under boards/, videos/, or components/; tweak tokens; expose live controls; or use the `boardwright` CLI (boards, videos, scenes, export mp4/gif). Read this before touching a .jsx file.
+name: opendesignr-system
+description: How the OpenDesignr canvas actually works. Invoke whenever the user asks you to design, add, copy, rename, resize, remove, or render a board or video; write a video composition, animation, scene, or motion sequence; edit JSX under boards/, videos/, or components/; tweak tokens; expose live controls; or use the `opendesignr` CLI (boards, videos, scenes, export mp4/gif). Read this before touching a .jsx file.
 license: MIT
 ---
 
-# Boardwright system skill
+# OpenDesignr system skill
 
-You are operating inside a **Boardwright canvas** — a zero-build React/JSX design environment. This skill tells you how the pieces fit together so you don't have to guess.
+You are operating inside a **OpenDesignr canvas** — a zero-build React/JSX design environment. This skill tells you how the pieces fit together so you don't have to guess.
 
 ## The core loop
 
 1. **Read** the relevant board JSX under `boards/<name>.jsx`.
 2. **Edit** it with Edit/Write — plain JSX, nothing to compile.
-3. **Render** with `boardwright render --board <name>` — produces `out/<name>.png` via headless Chromium.
+3. **Render** with `opendesignr render --board <name>` — produces `out/<name>.png` via headless Chromium.
 4. **Read** the PNG. Inspect the pixels you just produced.
 5. Iterate. Be terse. Lead with the change, not the explanation.
 
@@ -20,7 +20,7 @@ You are operating inside a **Boardwright canvas** — a zero-build React/JSX des
 
 ```
 my-canvas/
-├── boardwright.config.js   # list of { name, entry, width, height }
+├── opendesignr.config.js   # list of { name, entry, width, height }
 ├── canvas.html             # zero-build HTML shell (do not edit)
 ├── tokens.js               # window.TOKENS — flat token object (auto-generated)
 ├── tokens/tokens.json      # source of truth, Style-Dictionary shape
@@ -42,20 +42,20 @@ const T = window.TOKENS;
 
 **React and ReactDOM are globals.** A board ends with `ReactDOM.createRoot(document.getElementById("root")).render(<MyBoard />)`.
 
-**Tokens come from `window.TOKENS`.** See the `boardwright-tokens` skill for the rules. Short version: never hardcode colors, spacing, radius, shadows, or fonts. Always `const T = window.TOKENS` then `T.color.brand`, `T.space[5]`, `T.radius.xl`, `T.shadow.md`, `T.font.family`.
+**Tokens come from `window.TOKENS`.** See the `opendesignr-tokens` skill for the rules. Short version: never hardcode colors, spacing, radius, shadows, or fonts. Always `const T = window.TOKENS` then `T.color.brand`, `T.space[5]`, `T.radius.xl`, `T.shadow.md`, `T.font.family`.
 
-**Design systems live in `design-systems/<name>/DESIGN.md`.** When present, these are authoritative style guides (VoltAgent awesome-design-md format, or user-authored). Before styling a board, check if a DESIGN.md is active — read the relevant one and honor its palette, type scale, and component rules. If a DESIGN.md's palette diverges from `tokens/tokens.json`, update the tokens first (see `boardwright-tokens`) so the board stays driven by `T.*` rather than hardcoded hexes. CLI: `boardwright ds catalog|add <slug>|new <name>|list|remove <name>`.
+**Design systems live in `design-systems/<name>/DESIGN.md`.** When present, these are authoritative style guides (VoltAgent awesome-design-md format, or user-authored). Before styling a board, check if a DESIGN.md is active — read the relevant one and honor its palette, type scale, and component rules. If a DESIGN.md's palette diverges from `tokens/tokens.json`, update the tokens first (see `opendesignr-tokens`) so the board stays driven by `T.*` rather than hardcoded hexes. CLI: `opendesignr ds catalog|add <slug>|new <name>|list|remove <name>`.
 
 ## Board operations — always use the CLI
 
-For creating, copying, removing, renaming, or resizing boards, **run the Bash command**. Do NOT hand-edit `boardwright.config.js` or create board JSX files manually — these commands keep the config, filename, and React function name in sync:
+For creating, copying, removing, renaming, or resizing boards, **run the Bash command**. Do NOT hand-edit `opendesignr.config.js` or create board JSX files manually — these commands keep the config, filename, and React function name in sync:
 
 ```bash
-boardwright add <name> [--width N] [--height N] [--from <existing>]
-boardwright duplicate <src> <dst>
-boardwright remove <name>
-boardwright rename <old> <new>
-boardwright resize <name> <WxH>              # e.g. 1200x630
+opendesignr add <name> [--width N] [--height N] [--from <existing>]
+opendesignr duplicate <src> <dst>
+opendesignr remove <name>
+opendesignr rename <old> <new>
+opendesignr resize <name> <WxH>              # e.g. 1200x630
 boardwright handoff <name> [--target <desc>] # bundle for handing off to another codebase
 ```
 
@@ -95,7 +95,7 @@ The dev server watches JSX and token files. On save, the browser **soft-reloads*
 
 ## JSX well-formedness matters
 
-Boardwright does source operations (delete / duplicate / copy / paste / group from the overview Controls panel) using a **text-based scanner**, not a real AST. This is deliberate — zero parser dependency. Consequence:
+OpenDesignr does source operations (delete / duplicate / copy / paste / group from the overview Controls panel) using a **text-based scanner**, not a real AST. This is deliberate — zero parser dependency. Consequence:
 
 - Keep open/close tags balanced. A stray `<Box>` with no closing tag breaks source-ops for the whole file, not just that element.
 - Prefer self-closing tags for empty elements (`<Box />`).
@@ -103,14 +103,14 @@ Boardwright does source operations (delete / duplicate / copy / paste / group fr
 
 ## Rendering to PNG
 
-`boardwright render --board <name>` captures the board via headless Chromium at its declared size. Options:
+`opendesignr render --board <name>` captures the board via headless Chromium at its declared size. Options:
 
 ```bash
-boardwright render                  # every board
-boardwright render --board hello    # just one
-boardwright render --scale 2        # retina: writes hello@2x.png
-boardwright render --out ./exports  # custom output dir
-boardwright render --motion-at end  # start | end | milliseconds
+opendesignr render                  # every board
+opendesignr render --board hello    # just one
+opendesignr render --scale 2        # retina: writes hello@2x.png
+opendesignr render --out ./exports  # custom output dir
+opendesignr render --motion-at end  # start | end | milliseconds
 ```
 
 After rendering, **Read the PNG** so you can see what the user will see. The PNG is the source of truth for "does it match the user's intent."
@@ -120,10 +120,10 @@ After rendering, **Read the PNG** so you can see what the user will see. The PNG
 Boards have a fixed width and height. Anything taller than the declared `height` is silently clipped in the PNG and in the overview iframe — no error. Always read the render output carefully:
 
 - `render_board` (MCP) prints a `Content size: WxH` line and, on overflow, `WARNING: content extends Npx below the declared height — screenshot is clipped. Fix: …`.
-- `boardwright render` CLI prints the same `⚠ overflow +AxBpx — screenshot clipped` marker next to the board name.
+- `opendesignr render` CLI prints the same `⚠ overflow +AxBpx — screenshot clipped` marker next to the board name.
 - The overview draws a red dashed line + `OVERFLOW +Npx` badge on any frame that overflows.
 
-On overflow, either tighten spacing/content or grow the board: `boardwright resize <name> WxNEW_H` (or edit `height` in `boardwright.config.js`). Treat any `+Npx` as a bug, not a rounding artifact.
+On overflow, either tighten spacing/content or grow the board: `opendesignr resize <name> WxNEW_H` (or edit `height` in `opendesignr.config.js`). Treat any `+Npx` as a bug, not a rounding artifact.
 
 ## Motion and Lottie
 
@@ -146,9 +146,9 @@ const { Motion, Lottie } = window;
 Motion export formats:
 
 ```bash
-boardwright export hero --format frames --motion-duration 1200 --motion-fps 30
-boardwright export hero --format gif --motion-duration 1200 --motion-fps 24
-boardwright export hero --format mp4 --motion-duration 1200 --motion-fps 30
+opendesignr export hero --format frames --motion-duration 1200 --motion-fps 30
+opendesignr export hero --format gif --motion-duration 1200 --motion-fps 24
+opendesignr export hero --format mp4 --motion-duration 1200 --motion-fps 30
 ```
 
 Static exports seek to `--motion-at end` by default.
@@ -160,13 +160,13 @@ A **video** is a `<Stage>` that plays a chain of scenes over time. Boards are st
 **Always use the CLI — do not hand-edit the scene list or the entry file's `<Stage>` children:**
 
 ```bash
-boardwright video add <name> [-w 1920] [-h 1080] [-d 8] [--fps 30]
-boardwright video add-scene <video> <scene> [--start 0] [--end 3] [--from-board <board>]
-boardwright video remove-scene <video> <scene>
-boardwright video rename <old> <new>
-boardwright video remove <name>
-boardwright video list
-boardwright video export <name> --format mp4      # also: frames | gif
+opendesignr video add <name> [-w 1920] [-h 1080] [-d 8] [--fps 30]
+opendesignr video add-scene <video> <scene> [--start 0] [--end 3] [--from-board <board>]
+opendesignr video remove-scene <video> <scene>
+opendesignr video rename <old> <new>
+opendesignr video remove <name>
+opendesignr video list
+opendesignr video export <name> --format mp4      # also: frames | gif
 ```
 
 File layout:
@@ -179,7 +179,7 @@ videos/
     └── outro.jsx
 ```
 
-The entry is registered under `boardwright.config.js` as `videos[]`. Open `/?video=<name>` in the dev server — the auto-scaffolded `<Stage>` renders a playback bar, and spacebar / arrow keys / home work.
+The entry is registered under `opendesignr.config.js` as `videos[]`. Open `/?video=<name>` in the dev server — the auto-scaffolded `<Stage>` renders a playback bar, and spacebar / arrow keys / home work.
 
 ### Writing a scene
 
@@ -212,7 +212,7 @@ Object.assign(window, { SceneHero });
 ### Reusing an existing board as a scene
 
 ```bash
-boardwright video add-scene promo hero --from-board landing-hero --start 0 --end 3
+opendesignr video add-scene promo hero --from-board landing-hero --start 0 --end 3
 ```
 
 The scene wraps `<LandingHero />` inside a `<Sprite>` with a crossfade. Great for turning a static board into a video beat without rewriting it.
@@ -231,10 +231,10 @@ The scene wraps `<LandingHero />` inside a `<Sprite>` with a crossfade. Great fo
 
 ### Exporting to MP4
 
-`boardwright video export <name> --format mp4` runs the exact same motion pipeline as board motion exports (Playwright seeks `window.__bwMotion` frame by frame, ffmpeg stitches). So the **video's duration/fps is a function of the Stage, not flags** — adjust via `boardwright.config.js` or the `<Stage>` props. Use `--fps` only to override the encode frame rate.
+`opendesignr video export <name> --format mp4` runs the exact same motion pipeline as board motion exports (Playwright seeks `window.__bwMotion` frame by frame, ffmpeg stitches). So the **video's duration/fps is a function of the Stage, not flags** — adjust via `opendesignr.config.js` or the `<Stage>` props. Use `--fps` only to override the encode frame rate.
 
 ## When stuck
 
-- List what's available: `cat boardwright.config.js`, `ls boards/`, `ls components/`, `cat tokens/tokens.json`.
-- A new board from scratch feels verbose? Start from a near neighbor: `boardwright add new-one --from existing-one`.
-- To hand a board off to another codebase (SwiftUI, Tailwind, etc.), use `boardwright handoff <name> --target "<description>"`. It packages the JSX + tokens + PNG + a paste-ready Claude prompt under `out/handoff/<name>/`.
+- List what's available: `cat opendesignr.config.js`, `ls boards/`, `ls components/`, `cat tokens/tokens.json`.
+- A new board from scratch feels verbose? Start from a near neighbor: `opendesignr add new-one --from existing-one`.
+- To hand a board off to another codebase (SwiftUI, Tailwind, etc.), use `opendesignr handoff <name> --target "<description>"`. It packages the JSX + tokens + PNG + a paste-ready Claude prompt under `out/handoff/<name>/`.

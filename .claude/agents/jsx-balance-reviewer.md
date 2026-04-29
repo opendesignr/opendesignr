@@ -8,7 +8,7 @@ tools: Read, Glob, Grep
 
 # JSX Balance Reviewer
 
-You review changes to boardwright's text-only JSX editing modules.
+You review changes to opendesignr's text-only JSX editing modules.
 
 ## The load-bearing constraint
 
@@ -18,7 +18,7 @@ CLAUDE.md says: *"If you're tempted to parse JSX 'properly,' read those files fi
 
 The reasons this approach is load-bearing:
 
-1. **Zero-build canvas** — boardwright ships no parser to the user. If we add Babel server-side, we have to start thinking about parser version mismatch with the in-browser Babel that runs the user's boards.
+1. **Zero-build canvas** — opendesignr ships no parser to the user. If we add Babel server-side, we have to start thinking about parser version mismatch with the in-browser Babel that runs the user's boards.
 2. **Robustness to JSX-ish code** — boards include comments, partial expressions during edit, in-flight typing. A strict parser refuses to parse half-typed code; text-balancing degrades gracefully.
 3. **Predictable failure mode** — the modules refuse ambiguous hints rather than guessing. That's the contract: if it can't be sure, it errors instead of corrupting the file.
 

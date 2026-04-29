@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Ahmet Gül
 
-import { homedir } from "node:os";
 import { resolve } from "node:path";
 import {
   existsSync,
@@ -11,8 +10,10 @@ import {
   readFileSync,
   unlinkSync,
 } from "node:fs";
+import { readEnv } from "../env-alias.js";
+import { WORKSPACE_DIR } from "../workspace.js";
 
-const CRED_DIR = resolve(homedir(), ".boardwright");
+const CRED_DIR = WORKSPACE_DIR;
 const CRED_FILE = resolve(CRED_DIR, "cloud.json");
 
 export interface CloudCreds {
@@ -23,8 +24,8 @@ export interface CloudCreds {
 }
 
 export function loadCloudCreds(): CloudCreds | null {
-  const envToken = process.env.BOARDWRIGHT_CLOUD_TOKEN;
-  const envUrl = process.env.BOARDWRIGHT_CLOUD_URL;
+  const envToken = readEnv("OPENDESIGNR_CLOUD_TOKEN", "BOARDWRIGHT_CLOUD_TOKEN");
+  const envUrl = readEnv("OPENDESIGNR_CLOUD_URL", "BOARDWRIGHT_CLOUD_URL");
   if (envToken && envUrl) return { token: envToken, baseUrl: envUrl };
 
   if (!existsSync(CRED_FILE)) return null;

@@ -4,13 +4,15 @@ import { resolve } from "node:path";
 import { spawn } from "node:child_process";
 import type { BoardConfig } from "../config.js";
 import { prepareRenderedPage, type MotionAt } from "./motion.js";
+import { readEnv } from "../env-alias.js";
 
 // Cloud parity seam: when running inside a per-tenant cloud Machine, the
-// tenant image sets BOARDWRIGHT_RENDER_UPLOAD_HOOK to a script path. We
-// invoke it with the rendered PNG path as argv[1], wait for exit, then
-// continue. Local users never set this env var, so behavior is unchanged.
+// tenant image sets OPENDESIGNR_RENDER_UPLOAD_HOOK (legacy:
+// BOARDWRIGHT_RENDER_UPLOAD_HOOK) to a script path. We invoke it with the
+// rendered PNG path as argv[1], wait for exit, then continue. Local users
+// never set this env var, so behavior is unchanged.
 async function runUploadHook(file: string): Promise<void> {
-  const hook = process.env.BOARDWRIGHT_RENDER_UPLOAD_HOOK;
+  const hook = readEnv("OPENDESIGNR_RENDER_UPLOAD_HOOK", "BOARDWRIGHT_RENDER_UPLOAD_HOOK");
   if (!hook) return;
   await new Promise<void>((res, rej) => {
     const child = spawn(hook, [file], { stdio: "inherit" });

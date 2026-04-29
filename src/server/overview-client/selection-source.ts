@@ -50,7 +50,7 @@ export const OVERVIEW_SELECTION_SOURCE_SCRIPT = String.raw`
       var info = null;
       try { if (win && win.__bwTweak && typeof win.__bwTweak.extract === 'function') info = win.__bwTweak.extract(target); } catch (_) {}
       if (!info) {
-        var meta = doc.querySelector('meta[name="boardwright:board"]');
+        var meta = doc.querySelector('meta[name="opendesignr:board"]');
         var bW = meta ? parseInt(meta.getAttribute('data-width') || '0', 10) : 0;
         var bH = meta ? parseInt(meta.getAttribute('data-height') || '0', 10) : 0;
         info = {
@@ -95,7 +95,7 @@ export const OVERVIEW_SELECTION_SOURCE_SCRIPT = String.raw`
           // Simulate the select-mode pick result shape expected by
           // onElementPicked. Reuse chat-ui's extractElementInfo is not
           // exported — rebuild the minimal info shape locally.
-          var meta = doc.querySelector('meta[name="boardwright:board"]');
+          var meta = doc.querySelector('meta[name="opendesignr:board"]');
           var bW = meta ? parseInt(meta.getAttribute('data-width') || '0', 10) : 0;
           var bH = meta ? parseInt(meta.getAttribute('data-height') || '0', 10) : 0;
           onElementPicked({
@@ -185,7 +185,7 @@ export const OVERVIEW_SELECTION_SOURCE_SCRIPT = String.raw`
       var hintText = _saveHint.text;
       var hintLoc = _saveHint.loc;
       try {
-        var resp = await fetch('/__boardwright/source-op', {
+        var resp = await fetch('/__opendesignr/source-op', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(Object.assign({

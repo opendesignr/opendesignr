@@ -112,7 +112,7 @@ export const OVERVIEW_SELECTION_CORE_SCRIPT = String.raw`
       var board = t.info && t.info.board;
       try { console.info('[bw] save posting', { board: board, patches: patches }); } catch (_) {}
       if (opts.onStatus) opts.onStatus('saving…', 'muted');
-      return fetch('/__boardwright/patch-style', {
+      return fetch('/__opendesignr/patch-style', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ board: board, patches: patches }),
@@ -227,7 +227,7 @@ export const OVERVIEW_SELECTION_CORE_SCRIPT = String.raw`
       broadcastTimer = setTimeout(function () {
         broadcastTimer = null;
         try {
-          fetch('/__boardwright/selection', {
+          fetch('/__opendesignr/selection', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(currentSelectionPayload()),

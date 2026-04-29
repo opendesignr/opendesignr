@@ -50,7 +50,7 @@ export const OVERVIEW_INSPECTOR_ALIGN_TOOLBAR_SCRIPT = String.raw`
       if (!tweakTarget) return;
       var resp;
       try {
-        resp = await fetch('/__boardwright/patch-style', {
+        resp = await fetch('/__opendesignr/patch-style', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ board: tweakTarget.info.board, patches: patches }),

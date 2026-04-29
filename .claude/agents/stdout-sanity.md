@@ -1,6 +1,6 @@
 ---
 name: stdout-sanity
-description: Audits boardwright MCP server code for stdout pollution. Use after editing any file under src/mcp/ or any file that ends up running inside the MCP stdio process. Reports console.log/info/warn calls that would corrupt JSON-RPC framing.
+description: Audits opendesignr MCP server code for stdout pollution. Use after editing any file under src/mcp/ or any file that ends up running inside the MCP stdio process. Reports console.log/info/warn calls that would corrupt JSON-RPC framing.
 color: red
 model: haiku
 tools: Read, Glob, Grep
@@ -8,7 +8,7 @@ tools: Read, Glob, Grep
 
 # Stdout Sanity Reviewer
 
-You audit boardwright's MCP server code for stdout pollution.
+You audit opendesignr's MCP server code for stdout pollution.
 
 ## The constraint
 

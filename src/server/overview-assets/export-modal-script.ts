@@ -25,7 +25,7 @@ export const EXPORT_MODAL_JS = String.raw`
   }
   async function populateBoards(){
     try {
-      var res = await fetch('/__boardwright/boards.json');
+      var res = await fetch('/__opendesignr/boards.json');
       var data = await res.json();
       var boards = (data && data.boards) || [];
       boardSel.innerHTML = '';

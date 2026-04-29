@@ -14,7 +14,7 @@ This is the Boris Cherny / Cat Wu pattern for Opus 4.7: the model performs best 
 2. **Investigate the codebase enough to draft realistic constraints.** Don't fly blind — spend 30-60 seconds searching for relevant files. Look for:
    - The file(s) the change probably touches
    - Any nearby CLAUDE.md guidance
-   - Load-bearing constraints in the codebase (e.g. boardwright's "no Babel server-side", "zero-build canvas", "stdout is sacred for MCP")
+   - Load-bearing constraints in the codebase (e.g. opendesignr's "no Babel server-side", "zero-build canvas", "stdout is sacred for MCP")
    - Existing similar patterns the change should match
 
    Use Grep / Glob / Read aggressively. This investigation cost pays back 10x in the implementation phase.

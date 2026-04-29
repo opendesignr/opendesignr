@@ -2,7 +2,7 @@
 // top-right. Sends messages to /api/chat and streams SSE back. Disabled inside
 // iframes (overview embed).
 //
-// Visual styling draws from /__boardwright/ui-tokens.css — all colors,
+// Visual styling draws from /__opendesignr/ui-tokens.css — all colors,
 // spacing, and fonts are token-referenced so the drawer reads as part of the
 // same dark design system as the overview and design modal.
 
