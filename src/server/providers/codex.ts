@@ -36,21 +36,22 @@ function buildCodex(serverUrl: string): Codex {
   const storedOpenaiKey = resolveOpenaiApiKey();
   if (storedOpenaiKey && codexShouldUseApiKey()) {
     env.OPENAI_API_KEY = storedOpenaiKey;
+    env.OPENDESIGNR_CODEX_USE_API_KEY = "1";
     env.BOARDWRIGHT_CODEX_USE_API_KEY = "1";
   }
-  // Inject the boardwright stdio MCP server so Codex can call our
+  // Inject the opendesignr stdio MCP server so Codex can call our
   // selection-aware tools (generate_image_for_element, patch_loc, etc.)
-  // directly instead of shelling out to curl. BOARDWRIGHT_SERVER_URL tells
+  // directly instead of shelling out to curl. OPENDESIGNR_SERVER_URL tells
   // the spawned mcp process to reuse THIS dev-server (same selection state,
   // same port) rather than booting a second one on a random port.
   return new Codex({
     env,
     config: {
       mcp_servers: {
-        boardwright: {
+        opendesignr: {
           command: "npx",
-          args: ["boardwright", "mcp"],
-          env: { BOARDWRIGHT_SERVER_URL: serverUrl },
+          args: ["opendesignr", "mcp"],
+          env: { OPENDESIGNR_SERVER_URL: serverUrl },
         },
       },
     },

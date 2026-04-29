@@ -1,8 +1,8 @@
 {
   "mcpServers": {
-    "boardwright": {
+    "opendesignr": {
       "command": "npx",
-      "args": ["boardwright", "mcp"]
+      "args": ["opendesignr", "mcp"]
     }
   }
 }

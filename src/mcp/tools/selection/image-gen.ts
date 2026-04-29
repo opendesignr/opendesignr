@@ -21,7 +21,7 @@ export async function toolGenerateImageForElement(
   const target = args.target ?? { kind: "selection" };
   const placement = args.placement ?? "background";
 
-  const res = await fetch(`${serverUrl}/__boardwright/generate-image`, {
+  const res = await fetch(`${serverUrl}/__opendesignr/generate-image`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({

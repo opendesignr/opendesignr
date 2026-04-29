@@ -29,7 +29,7 @@ The matching logic:
 
 3. **Pick a third that's conceptually distant** from the first two. If the first two are both abstract/geometric, the third should be representational (a symbol-only mark referencing something concrete).
 
-### Example: brand name "Boardwright" (a Figma-style AI design app)
+### Example: brand name "OpenDesignr" (a Figma-style AI design app)
 
 The brief: AI design app, similar to Figma. Tech, B2B-ish prosumer, design-aware audience.
 

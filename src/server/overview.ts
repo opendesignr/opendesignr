@@ -508,9 +508,9 @@ export function renderOverviewHtml(
         });
       })();
     </script>
-    <script src="/__boardwright/assets-ui.js"></script>
-    <script src="/__boardwright/chat-ui.js"></script>
-    <script src="/__boardwright/design-ui.js"></script>
+    <script src="/__opendesignr/assets-ui.js"></script>
+    <script src="/__opendesignr/chat-ui.js"></script>
+    <script src="/__opendesignr/design-ui.js"></script>
   </body>
 </html>`;
 }

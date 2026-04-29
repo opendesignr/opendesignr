@@ -116,7 +116,7 @@ Default behavior: if the primary brand color has 4.5:1 contrast on both light an
 
 ## Why this matters for AI design apps
 
-Boardwright (or any AI design app) will use the brand color metadata to:
+OpenDesignr (or any AI design app) will use the brand color metadata to:
 
 1. Generate a brand color token system in the project
 2. Suggest matching UI accents elsewhere in the design

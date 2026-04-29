@@ -1,4 +1,4 @@
-// Boardwright default primitives — Box, Card, Text, Button, Stack.
+// OpenDesignr default primitives — Box, Card, Text, Button, Stack.
 // Each is exposed on window.* so boards can pick them up without imports.
 
 function Box({ top, left, right, bottom, width, height, bg, radius, shadow, padding, children, style }) {

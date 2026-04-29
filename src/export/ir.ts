@@ -174,7 +174,7 @@ export async function extractIR(opts: ExtractIROptions): Promise<BoardIR> {
         ] as const;
 
         const walk = (el: Element): Record<string, unknown> | null => {
-          if (el.id === "boardwright-hud") return null;
+          if (el.id === "opendesignr-hud") return null;
           const cs = window.getComputedStyle(el);
           const computed: Record<string, string> = {};
           for (const k of KEYS) computed[k] = cs.getPropertyValue(k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())) || cs[k as keyof CSSStyleDeclaration] as string || "";

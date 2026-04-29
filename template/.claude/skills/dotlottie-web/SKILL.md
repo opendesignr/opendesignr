@@ -1,25 +1,25 @@
 ---
 name: dotlottie-web
-description: Implement Lottie animations in Boardwright using the official LottieFiles dotLottie runtime. Invoke when adding, debugging, optimizing, exporting, or handing off Lottie or .lottie animations.
+description: Implement Lottie animations in OpenDesignr using the official LottieFiles dotLottie runtime. Invoke when adding, debugging, optimizing, exporting, or handing off Lottie or .lottie animations.
 license: MIT
 metadata:
   author: lottiefiles
   source: https://github.com/LottieFiles/dotlottie-web
 ---
 
-# dotLottie in Boardwright
+# dotLottie in OpenDesignr
 
-Use the official LottieFiles `@lottiefiles/dotlottie-web` runtime for Lottie work in Boardwright.
+Use the official LottieFiles `@lottiefiles/dotlottie-web` runtime for Lottie work in OpenDesignr.
 
 ## Runtime choice
 
 - Prefer `.lottie` over `.json` when available: smaller files, embedded assets, multiple animations, themes, slots, and state machines.
-- Use `DotLottie`, not `DotLottieWorker`, for Boardwright capture/export flows because Boardwright needs deterministic frame seeking via `setFrame`.
+- Use `DotLottie`, not `DotLottieWorker`, for OpenDesignr capture/export flows because OpenDesignr needs deterministic frame seeking via `setFrame`.
 - Use worker-based playback only for production handoff when the target app does not need synchronous frame capture.
 
-## Boardwright component
+## OpenDesignr component
 
-Boardwright exposes `window.Lottie` from `components/motion.jsx`.
+OpenDesignr exposes `window.Lottie` from `components/motion.jsx`.
 
 ```jsx
 const { Box, Lottie } = window;
@@ -42,18 +42,18 @@ function LoadingCard() {
 }
 ```
 
-Use `duration` to tell Boardwright how long the animation timeline is for `frames`, `gif`, and `mp4` export. If the file contains multiple animations or themes, pass `animationId` and `themeId`.
+Use `duration` to tell OpenDesignr how long the animation timeline is for `frames`, `gif`, and `mp4` export. If the file contains multiple animations or themes, pass `animationId` and `themeId`.
 
 ## Capture and export
 
 - Static exports seek motion before capture:
-  - `boardwright render --board hero --motion-at start`
-  - `boardwright export hero --format png --motion-at end`
-  - `boardwright export hero --format png --motion-at 450`
+  - `opendesignr render --board hero --motion-at start`
+  - `opendesignr export hero --format png --motion-at end`
+  - `opendesignr export hero --format png --motion-at 450`
 - Animated exports:
-  - `boardwright export hero --format frames --motion-duration 1200 --motion-fps 30`
-  - `boardwright export hero --format gif --motion-duration 1200 --motion-fps 24`
-  - `boardwright export hero --format mp4 --motion-duration 1200 --motion-fps 30`
+  - `opendesignr export hero --format frames --motion-duration 1200 --motion-fps 30`
+  - `opendesignr export hero --format gif --motion-duration 1200 --motion-fps 24`
+  - `opendesignr export hero --format mp4 --motion-duration 1200 --motion-fps 30`
 
 GIF and MP4 require `ffmpeg`; use `frames` when ffmpeg is unavailable.
 

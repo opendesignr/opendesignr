@@ -38,6 +38,7 @@ import {
 } from "./tools/export.js";
 import { toolListBoards, toolListVideos, toolGetTokens } from "./tools/project.js";
 import { toolRenderBoard, type RenderArgs } from "./tools/render.js";
+import { readEnv } from "../env-alias.js";
 
 interface StartOptions {
   cwd: string;
@@ -64,13 +65,13 @@ export async function startMcpServer(opts: StartOptions): Promise<void> {
   async function ensureDevServer(cwd: string): Promise<DevServer> {
     if (devServer) return devServer;
     if (starting) return starting;
-    // When spawned by `boardwright serve`'s Codex provider, reuse the parent
+    // When spawned by `opendesignr serve`'s Codex provider, reuse the parent
     // dev-server instead of booting a second one — otherwise the child MCP
     // sees its own (empty) selection state while the user clicks in the
-    // parent's browser. `BOARDWRIGHT_SERVER_URL` carries the parent URL.
-    const parentUrl = process.env.BOARDWRIGHT_SERVER_URL;
+    // parent's browser. `OPENDESIGNR_SERVER_URL` carries the parent URL.
+    const parentUrl = readEnv("OPENDESIGNR_SERVER_URL", "BOARDWRIGHT_SERVER_URL");
     if (parentUrl) {
-      writeErr(`boardwright MCP: attached to parent dev server → ${parentUrl}`);
+      writeErr(`opendesignr MCP: attached to parent dev server → ${parentUrl}`);
       const stub: DevServer = {
         url: parentUrl,
         close: async () => {
@@ -127,7 +128,7 @@ export async function startMcpServer(opts: StartOptions): Promise<void> {
   process.stdin.on("close", shutdown);
 
   const server = new Server(
-    { name: "boardwright", version: "0.2.0" },
+    { name: "opendesignr", version: "0.2.0" },
     { capabilities: { tools: {} } },
   );
 
@@ -296,14 +297,15 @@ export async function startMcpServer(opts: StartOptions): Promise<void> {
     },
   );
 
-  // BOARDWRIGHT_MCP_HTTP_PORT switches the transport from stdio to Streamable
-  // HTTP. Cloud tenants run with this set so external Claude Code can drive the
-  // remote canvas; local users leave it unset and keep stdio (regression-free).
-  const httpPortEnv = process.env.BOARDWRIGHT_MCP_HTTP_PORT;
+  // OPENDESIGNR_MCP_HTTP_PORT (legacy: BOARDWRIGHT_MCP_HTTP_PORT) switches the
+  // transport from stdio to Streamable HTTP. Cloud tenants run with this set so
+  // external Claude Code can drive the remote canvas; local users leave it
+  // unset and keep stdio (regression-free).
+  const httpPortEnv = readEnv("OPENDESIGNR_MCP_HTTP_PORT", "BOARDWRIGHT_MCP_HTTP_PORT");
   if (httpPortEnv) {
     const port = Number(httpPortEnv);
     if (!Number.isFinite(port) || port <= 0) {
-      throw new Error(`Invalid BOARDWRIGHT_MCP_HTTP_PORT: ${httpPortEnv}`);
+      throw new Error(`Invalid OPENDESIGNR_MCP_HTTP_PORT: ${httpPortEnv}`);
     }
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),

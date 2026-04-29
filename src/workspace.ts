@@ -1,8 +1,9 @@
-import { constants, existsSync } from "node:fs";
+import { constants, existsSync, symlinkSync } from "node:fs";
 import { access, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
+import { readEnv } from "./env-alias.js";
 
 export type WorkspaceProjectKind = "managed" | "linked";
 
@@ -23,13 +24,54 @@ export interface WorkspaceRegistry {
   projects: WorkspaceProject[];
 }
 
-export const WORKSPACE_DIR = resolve(
-  process.env.BOARDWRIGHT_WORKSPACE_DIR ?? resolve(homedir(), ".boardwright"),
-);
+// Tests should never touch the user's actual home directory. vitest sets
+// VITEST=true (and NODE_ENV=test); under those, skip the legacy-symlink leg
+// entirely and just return the new path.
+const inTestEnv = !!process.env.VITEST || process.env.NODE_ENV === "test";
+
+function resolveWorkspaceDir(): string {
+  const explicit = readEnv("OPENDESIGNR_WORKSPACE_DIR", "BOARDWRIGHT_WORKSPACE_DIR");
+  if (explicit) return resolve(explicit);
+  const newDir = resolve(homedir(), ".opendesignr");
+  if (inTestEnv) return newDir;
+  const legacyDir = resolve(homedir(), ".boardwright");
+  if (existsSync(newDir)) return newDir;
+  if (existsSync(legacyDir)) {
+    try {
+      symlinkSync(legacyDir, newDir, "dir");
+      process.stderr.write(
+        `opendesignr: linked legacy workspace ${legacyDir} → ${newDir}\n`,
+      );
+    } catch {
+      return legacyDir;
+    }
+  }
+  return newDir;
+}
+
+function resolveProjectsRoot(): string {
+  const explicit = readEnv("OPENDESIGNR_PROJECTS_DIR", "BOARDWRIGHT_PROJECTS_DIR");
+  if (explicit) return resolve(explicit);
+  const newDir = resolve(homedir(), "OpenDesignr");
+  if (inTestEnv) return newDir;
+  const legacyDir = resolve(homedir(), "Boardwright");
+  if (existsSync(newDir)) return newDir;
+  if (existsSync(legacyDir)) {
+    try {
+      symlinkSync(legacyDir, newDir, "dir");
+      process.stderr.write(
+        `opendesignr: linked legacy projects dir ${legacyDir} → ${newDir}\n`,
+      );
+    } catch {
+      return legacyDir;
+    }
+  }
+  return newDir;
+}
+
+export const WORKSPACE_DIR = resolveWorkspaceDir();
 export const WORKSPACE_REGISTRY = resolve(WORKSPACE_DIR, "workspace.json");
-export const MANAGED_PROJECTS_ROOT = resolve(
-  process.env.BOARDWRIGHT_PROJECTS_DIR ?? resolve(homedir(), "Boardwright"),
-);
+export const MANAGED_PROJECTS_ROOT = resolveProjectsRoot();
 
 const PROJECT_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9 _.-]*$/;
 const SLUG_RE = /^[a-z][a-z0-9-]*$/;
@@ -163,28 +205,38 @@ export async function resolveWorkspaceProject(idOrSlug: string): Promise<Workspa
   return project;
 }
 
+async function hasReadableConfig(path: string): Promise<boolean> {
+  for (const name of ["opendesignr.config.js", "boardwright.config.js"]) {
+    try {
+      await access(resolve(path, name), constants.R_OK);
+      return true;
+    } catch {
+      // try next
+    }
+  }
+  return false;
+}
+
 export async function isBoardwrightProject(path: string): Promise<boolean> {
   try {
-    await Promise.all([
-      access(resolve(path, "boardwright.config.js"), constants.R_OK),
-      access(resolve(path, "canvas.html"), constants.R_OK),
-    ]);
-    return true;
+    await access(resolve(path, "canvas.html"), constants.R_OK);
   } catch {
     return false;
   }
+  return hasReadableConfig(path);
 }
 
 export function isBoardwrightProjectSync(path: string): boolean {
   return (
-    existsSync(resolve(path, "boardwright.config.js")) &&
+    (existsSync(resolve(path, "opendesignr.config.js")) ||
+      existsSync(resolve(path, "boardwright.config.js"))) &&
     existsSync(resolve(path, "canvas.html"))
   );
 }
 
 export async function assertBoardwrightProject(path: string): Promise<void> {
   if (!(await isBoardwrightProject(path))) {
-    throw new Error(`${path} is not a Boardwright project`);
+    throw new Error(`${path} is not an OpenDesignr project`);
   }
 }
 

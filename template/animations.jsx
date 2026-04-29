@@ -1,7 +1,7 @@
-// Boardwright animation framework — Stage, Sprite, easings, helpers.
+// OpenDesignr animation framework — Stage, Sprite, easings, helpers.
 // Loaded only for video compositions (not for regular boards).
 //
-// Registers a single timeline with window.__bwMotion so `boardwright export
+// Registers a single timeline with window.__bwMotion so `opendesignr export
 // --format mp4|gif|frames` can seek the composition frame-by-frame and
 // Playwright can screenshot each frame deterministically.
 //
@@ -325,7 +325,7 @@
     children,
   }) {
     const embedded = typeof window !== "undefined" && window.self !== window.top;
-    const isRender = typeof document !== "undefined" && !!document.querySelector('meta[name="boardwright:render"]');
+    const isRender = typeof document !== "undefined" && !!document.querySelector('meta[name="opendesignr:render"]');
     const showControls = controls && !embedded && !isRender;
 
     const [time, setTime] = useState(() => {

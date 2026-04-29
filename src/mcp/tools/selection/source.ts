@@ -15,7 +15,7 @@ export async function toolSetLayerOrder(
   if (!args.srcLoc) throw new Error("`srcLoc` is required");
   if (!args.destLoc) throw new Error("`destLoc` is required");
   if (!args.position) throw new Error("`position` is required (before|after|child-start|child-end)");
-  const res = await fetch(`${serverUrl}/__boardwright/source-op`, {
+  const res = await fetch(`${serverUrl}/__opendesignr/source-op`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -59,7 +59,7 @@ export async function toolInsertComponent(
     }
     snippet = `<${args.componentName} />`;
   }
-  const res = await fetch(`${serverUrl}/__boardwright/source-op`, {
+  const res = await fetch(`${serverUrl}/__opendesignr/source-op`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -95,7 +95,7 @@ export async function toolReplaceText(
   if (!args.board) throw new Error("`board` is required");
   if (!args.loc && !args.text) throw new Error("one of `loc` or `text` is required to locate the element");
   if (typeof args.newText !== "string") throw new Error("`newText` is required");
-  const res = await fetch(`${serverUrl}/__boardwright/source-op`, {
+  const res = await fetch(`${serverUrl}/__opendesignr/source-op`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({

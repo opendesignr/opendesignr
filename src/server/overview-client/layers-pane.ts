@@ -188,7 +188,7 @@ export const OVERVIEW_LAYERS_PANE_SCRIPT = String.raw`
     // here just satisfy the contract.
     function bwLpInfoFor(node) {
       var doc = node.el.ownerDocument;
-      var meta = doc && doc.querySelector('meta[name="boardwright:board"]');
+      var meta = doc && doc.querySelector('meta[name="opendesignr:board"]');
       var bW = meta ? parseInt(meta.getAttribute('data-width') || '0', 10) : 0;
       var bH = meta ? parseInt(meta.getAttribute('data-height') || '0', 10) : 0;
       var cls = node.el.className && typeof node.el.className === 'string'
@@ -215,7 +215,7 @@ export const OVERVIEW_LAYERS_PANE_SCRIPT = String.raw`
       var body = ops.length === 1
         ? Object.assign({ board: boardName }, ops[0])
         : { board: boardName, ops: ops };
-      return fetch('/__boardwright/source-op', {
+      return fetch('/__opendesignr/source-op', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),

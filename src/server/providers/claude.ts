@@ -468,7 +468,7 @@ const BRAINSTORM_ASK_TOOLS = new Set([
 ]);
 
 const CONTINUE_NUDGE =
-  "You just received the user's answer from a bwc ask tool. This is NOT a turn boundary. Continue the boardwright-brainstorm flow NOW: if more clarifying questions remain, ask the next one; if the brief is complete, write the short recap, get explicit approval, then run `boardwright add` and start editing. Do not end the turn here.";
+  "You just received the user's answer from a bwc ask tool. This is NOT a turn boundary. Continue the opendesignr-brainstorm flow NOW: if more clarifying questions remain, ask the next one; if the brief is complete, write the short recap, get explicit approval, then run `opendesignr add` and start editing. Do not end the turn here.";
 
 function makeHistorySnapshotHook(history: HistoryStore, cwd: string): HookCallback {
   return async (input) => {

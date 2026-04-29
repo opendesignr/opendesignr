@@ -42,6 +42,7 @@ import {
 } from "../workspace.js";
 import { createManagedProject } from "../commands/projects.js";
 import { resolveProviderId, selectProvider, type ProviderId } from "./providers/index.js";
+import { readEnv, readEnvFlag } from "../env-alias.js";
 
 export interface HubServer {
   url: string;
@@ -129,8 +130,8 @@ export async function startHubServer(options: {
   app.use((req, res, next) => {
     const path = (req.url ?? "/").split("?")[0] ?? "/";
     if (path !== "/" && path !== "/index.html") return next();
-    const cloud = process.env.BOARDWRIGHT_CLOUD === "1";
-    const userIdHeader = req.headers["x-boardwright-user-id"];
+    const cloud = readEnvFlag("OPENDESIGNR_CLOUD", "BOARDWRIGHT_CLOUD");
+    const userIdHeader = req.headers["x-opendesignr-user-id"] ?? req.headers["x-boardwright-user-id"];
     const userId = typeof userIdHeader === "string" ? userIdHeader : undefined;
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader("Cache-Control", "no-store");
@@ -261,7 +262,7 @@ function rewriteProjectResponse(
   workspaceEmbedded: boolean,
 ): string {
   let out = input
-    .replace(/(["'`])\/__boardwright\//g, `$1${prefix}/__boardwright/`)
+    .replace(/(["'`])\/__boardwright\//g, `$1${prefix}/__opendesignr/`)
     .replace(/(["'`])\/api\/boards/g, `$1${prefix}/api/boards`)
     .replace(/(["'`])\/api\/chat/g, `$1${prefix}/api/chat`)
     .replace(/(["'`])\/api\/import/g, `$1${prefix}/api/import`)
@@ -311,7 +312,7 @@ async function handleProjectsApi(
   if (req.method === "GET" && (path === "/" || path === "")) {
     const registry = await readWorkspaceRegistry();
     const projects = await Promise.all(registry.projects.map(projectForApi));
-    const cloud = process.env.BOARDWRIGHT_CLOUD === "1"
+    const cloud = readEnvFlag("OPENDESIGNR_CLOUD", "BOARDWRIGHT_CLOUD")
       ? { used: await countCloudProjects(), limit: CLOUD_PROJECT_LIMIT }
       : undefined;
     sendJson(res, 200, { ok: true, projects, ...(cloud ? { cloud } : {}) });
@@ -528,6 +529,7 @@ async function handleSettingsApi(
       process.env.NVIDIA_API_KEY = key;
     } else if (provider === "opencode") {
       writeCredentials({ opencode_api_key: key });
+      process.env.OPENDESIGNR_OPENCODE_API_KEY = key;
       process.env.BOARDWRIGHT_OPENCODE_API_KEY = key;
     } else if (provider === "codex") {
       writeCredentials({ openai_api_key: key });
@@ -585,6 +587,7 @@ async function handleSettingsApi(
       delete process.env.NVIDIA_NIM_API_KEY;
     } else if (payload.provider === "opencode") {
       clearOpencodeKey();
+      delete process.env.OPENDESIGNR_OPENCODE_API_KEY;
       delete process.env.BOARDWRIGHT_OPENCODE_API_KEY;
     } else if (payload.provider === "codex") {
       clearOpenaiKey();
@@ -649,11 +652,19 @@ function authSnapshot(): Record<string, unknown> {
       env: process.env.NVIDIA_API_KEY ?? process.env.NVIDIA_NIM_API_KEY,
       envName: process.env.NVIDIA_API_KEY ? "NVIDIA_API_KEY" : process.env.NVIDIA_NIM_API_KEY ? "NVIDIA_NIM_API_KEY" : undefined,
     }),
-    opencode: authEntry({
-      stored: creds.opencode_api_key,
-      env: process.env.BOARDWRIGHT_OPENCODE_API_KEY,
-      envName: "BOARDWRIGHT_OPENCODE_API_KEY",
-    }),
+    opencode: (() => {
+      const envKey = readEnv("OPENDESIGNR_OPENCODE_API_KEY", "BOARDWRIGHT_OPENCODE_API_KEY");
+      const envName = process.env.OPENDESIGNR_OPENCODE_API_KEY
+        ? "OPENDESIGNR_OPENCODE_API_KEY"
+        : process.env.BOARDWRIGHT_OPENCODE_API_KEY
+          ? "BOARDWRIGHT_OPENCODE_API_KEY"
+          : undefined;
+      return authEntry({
+        stored: creds.opencode_api_key,
+        env: envKey,
+        envName,
+      });
+    })(),
     codex: {
       apiKey: authEntry({
         stored: creds.openai_api_key,
@@ -686,19 +697,21 @@ function authEntry(input: {
 }
 
 function envSnapshot(): Record<string, boolean> {
+  const has = (newKey: string, oldKey: string): boolean =>
+    !!process.env[newKey] || !!process.env[oldKey];
   return {
     ANTHROPIC_API_KEY: !!process.env.ANTHROPIC_API_KEY,
-    BOARDWRIGHT_CLAUDE_MODEL: !!process.env.BOARDWRIGHT_CLAUDE_MODEL,
+    OPENDESIGNR_CLAUDE_MODEL: has("OPENDESIGNR_CLAUDE_MODEL", "BOARDWRIGHT_CLAUDE_MODEL"),
     OPENAI_API_KEY: !!process.env.OPENAI_API_KEY,
-    BOARDWRIGHT_CODEX_USE_API_KEY: !!process.env.BOARDWRIGHT_CODEX_USE_API_KEY,
-    BOARDWRIGHT_CODEX_MODEL: !!process.env.BOARDWRIGHT_CODEX_MODEL,
+    OPENDESIGNR_CODEX_USE_API_KEY: has("OPENDESIGNR_CODEX_USE_API_KEY", "BOARDWRIGHT_CODEX_USE_API_KEY"),
+    OPENDESIGNR_CODEX_MODEL: has("OPENDESIGNR_CODEX_MODEL", "BOARDWRIGHT_CODEX_MODEL"),
     NVIDIA_API_KEY: !!process.env.NVIDIA_API_KEY,
     NVIDIA_NIM_API_KEY: !!process.env.NVIDIA_NIM_API_KEY,
-    BOARDWRIGHT_NVIDIA_MODEL: !!process.env.BOARDWRIGHT_NVIDIA_MODEL,
-    BOARDWRIGHT_NVIDIA_BASE_URL: !!process.env.BOARDWRIGHT_NVIDIA_BASE_URL,
-    BOARDWRIGHT_OPENCODE_API_KEY: !!process.env.BOARDWRIGHT_OPENCODE_API_KEY,
-    BOARDWRIGHT_OPENCODE_MODEL: !!process.env.BOARDWRIGHT_OPENCODE_MODEL,
-    BOARDWRIGHT_OPENCODE_BASE_URL: !!process.env.BOARDWRIGHT_OPENCODE_BASE_URL,
+    OPENDESIGNR_NVIDIA_MODEL: has("OPENDESIGNR_NVIDIA_MODEL", "BOARDWRIGHT_NVIDIA_MODEL"),
+    OPENDESIGNR_NVIDIA_BASE_URL: has("OPENDESIGNR_NVIDIA_BASE_URL", "BOARDWRIGHT_NVIDIA_BASE_URL"),
+    OPENDESIGNR_OPENCODE_API_KEY: has("OPENDESIGNR_OPENCODE_API_KEY", "BOARDWRIGHT_OPENCODE_API_KEY"),
+    OPENDESIGNR_OPENCODE_MODEL: has("OPENDESIGNR_OPENCODE_MODEL", "BOARDWRIGHT_OPENCODE_MODEL"),
+    OPENDESIGNR_OPENCODE_BASE_URL: has("OPENDESIGNR_OPENCODE_BASE_URL", "BOARDWRIGHT_OPENCODE_BASE_URL"),
   };
 }
 
@@ -783,9 +796,9 @@ async function projectForApi(
 
 // Cloud-mode project cap. The cloud control-plane sets this per-tenant based
 // on the user's plan (Free=3, Pro=effectively unlimited). Local users never
-// see this — `cloudProjectLimitReached` returns early when BOARDWRIGHT_CLOUD!=1.
+// see this — `cloudProjectLimitReached` returns early when OPENDESIGNR_CLOUD!=1.
 const CLOUD_PROJECT_LIMIT = (() => {
-  const raw = Number(process.env.BOARDWRIGHT_CLOUD_PROJECT_LIMIT);
+  const raw = Number(readEnv("OPENDESIGNR_CLOUD_PROJECT_LIMIT", "BOARDWRIGHT_CLOUD_PROJECT_LIMIT"));
   return Number.isFinite(raw) && raw > 0 ? raw : 3;
 })();
 
@@ -799,7 +812,7 @@ async function countCloudProjects(): Promise<number> {
 }
 
 async function cloudProjectLimitReached(): Promise<boolean> {
-  if (process.env.BOARDWRIGHT_CLOUD !== "1") return false;
+  if (!readEnvFlag("OPENDESIGNR_CLOUD", "BOARDWRIGHT_CLOUD")) return false;
   return (await countCloudProjects()) >= CLOUD_PROJECT_LIMIT;
 }
 

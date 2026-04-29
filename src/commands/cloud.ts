@@ -3,8 +3,8 @@
 
 import { spawn } from "node:child_process";
 import { mkdirSync, existsSync, rmSync } from "node:fs";
-import { homedir } from "node:os";
 import { resolve } from "node:path";
+import { MANAGED_PROJECTS_ROOT } from "../workspace.js";
 import { Readable, Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import {
@@ -152,8 +152,7 @@ function mustLoadCreds(): CloudCreds {
 }
 
 function projectsRoot(slug: string): string {
-  const root = process.env.BOARDWRIGHT_PROJECTS_DIR ?? resolve(homedir(), "Boardwright");
-  return resolve(root, `cloud-${slug}`);
+  return resolve(MANAGED_PROJECTS_ROOT, `cloud-${slug}`);
 }
 
 function defaultSlugFromCwd(): string {

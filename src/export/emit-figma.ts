@@ -10,7 +10,7 @@ import type { EmitterContext, ExportArtifact } from "./pipeline.js";
  *
  * Figma's REST API does not support programmatic file/node creation — the
  * only path is a Figma Plugin that runs inside the Figma client. We emit
- * `boardwright.figma.json` shaped like a lean subset of the Figma plugin
+ * `opendesignr.figma.json` shaped like a lean subset of the Figma plugin
  * node model. A companion plugin (shipped in template/figma-plugin/) reads
  * this file and calls `figma.createFrame()` / `figma.createText()` etc.
  *
@@ -55,7 +55,7 @@ interface FigmaNode {
 
 interface FigmaPayload {
   version: 1;
-  generator: "boardwright-export";
+  generator: "opendesignr-export";
   board: {
     name: string;
     width: number;
@@ -126,7 +126,7 @@ For higher fidelity (auto-layout, editable frames), re-export with
 
   const payload: FigmaPayload = {
     version: 1,
-    generator: "boardwright-export",
+    generator: "opendesignr-export",
     board: { name: board.name, width: board.width, height: board.height },
     root,
     ...(ir.motion
@@ -139,7 +139,7 @@ For higher fidelity (auto-layout, editable frames), re-export with
       : {}),
   };
 
-  const jsonPath = resolve(figmaDir, "boardwright.figma.json");
+  const jsonPath = resolve(figmaDir, "opendesignr.figma.json");
   await writeFile(jsonPath, JSON.stringify(payload, null, 2), "utf-8");
 
   // Ship the companion plugin alongside the JSON so users have everything in
@@ -156,13 +156,13 @@ For higher fidelity (auto-layout, editable frames), re-export with
 1. Open Figma (desktop app — plugin dev install only works there).
 2. Menu → Plugins → Development → **Import plugin from manifest…** and
    pick \`plugin/manifest.json\` from this folder.
-3. Run **Plugins → Development → Boardwright Import**.
-4. When prompted, paste the contents of \`boardwright.figma.json\` or select
+3. Run **Plugins → Development → OpenDesignr Import**.
+4. When prompted, paste the contents of \`opendesignr.figma.json\` or select
    the file. The plugin walks the JSON and creates editable frames/text.
 
 ## Fidelity caveats
 
-Boardwright uses absolute positioning by default; Figma auto-layout is
+OpenDesignr uses absolute positioning by default; Figma auto-layout is
 strictly row/column. Frames are created with fixed positions (layoutMode:
 NONE); if your design uses flex semantics, convert the top-level containers
 to auto-layout manually after import.

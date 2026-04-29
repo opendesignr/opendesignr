@@ -72,7 +72,7 @@ const pkg = JSON.parse(
 const program = new Command();
 
 program
-  .name("boardwright")
+  .name("opendesignr")
   .description(
     "Zero-build React canvas CLI for AI agents. Scaffold, live-edit, export PNG.",
   )
@@ -83,7 +83,7 @@ program
   .argument("[dir]", "Target directory (defaults to current)", ".")
   .option("--force", "Overwrite existing files")
   .option("--no-skills", "Skip installing curated UI/UX skills")
-  .option("--no-register", "Do not add the scaffolded project to Boardwright Home")
+  .option("--no-register", "Do not add the scaffolded project to OpenDesignr Home")
   .description("Scaffold a new canvas project")
   .action(async (dir: string, opts: { force?: boolean; skills?: boolean; register?: boolean }) => {
     await runInit({
@@ -102,7 +102,7 @@ program
     "--provider <id>",
     "Chat backend for opened projects: claude, codex, nvidia, or opencode",
   )
-  .description("Start the local Boardwright Home dashboard")
+  .description("Start the local OpenDesignr Home dashboard")
   .action(async (opts: { port: string; host: string; provider?: string }) => {
     await runHome({
       port: Number(opts.port),
@@ -133,12 +133,12 @@ program
 const projects = program
   .command("projects")
   .alias("project")
-  .description("Manage projects shown in Boardwright Home");
+  .description("Manage projects shown in OpenDesignr Home");
 
 projects
   .command("list")
   .alias("ls")
-  .description("List registered Boardwright projects")
+  .description("List registered OpenDesignr projects")
   .action(async () => {
     await runProjectsList();
   });
@@ -147,7 +147,7 @@ projects
   .command("create")
   .argument("<name>", "Project name")
   .option("--no-skills", "Skip installing curated UI/UX skills")
-  .description("Create a managed project under ~/Boardwright")
+  .description("Create a managed project under ~/OpenDesignr (legacy: ~/Boardwright)")
   .action(async (name: string, opts: { skills?: boolean }) => {
     await runProjectsCreate({
       name,
@@ -157,7 +157,7 @@ projects
 
 projects
   .command("link")
-  .argument("<path>", "Existing Boardwright project path")
+  .argument("<path>", "Existing OpenDesignr project path")
   .description("Register an existing canvas folder without moving it")
   .action(async (path: string) => {
     await runProjectsLink(path);
@@ -166,7 +166,7 @@ projects
 projects
   .command("unlink")
   .argument("<id>", "Project id or slug")
-  .description("Remove a project from Boardwright Home without deleting files")
+  .description("Remove a project from OpenDesignr Home without deleting files")
   .action(async (id: string) => {
     await runProjectsUnlink(id);
   });
@@ -191,7 +191,7 @@ projects
   .command("rename")
   .argument("<id>", "Project id or slug")
   .argument("<name>", "New project name")
-  .description("Rename a project in Boardwright Home")
+  .description("Rename a project in OpenDesignr Home")
   .action(async (id: string, name: string) => {
     await runProjectsRename(id, name);
   });
@@ -376,7 +376,7 @@ program
   )
   .option(
     "--responsive <mode>",
-    "Responsive wrapper: off (default, pixel-perfect) | scale (transform:scale wrapper — shrinks proportionally) | breakpoints (emits @media queries from per-breakpoint IR captures; requires boardwright.config.js breakpoints — see `boardwright breakpoint add`). Currently applies to html (vite/next get breakpoints emit in a follow-up).",
+    "Responsive wrapper: off (default, pixel-perfect) | scale (transform:scale wrapper — shrinks proportionally) | breakpoints (emits @media queries from per-breakpoint IR captures; requires opendesignr.config.js breakpoints — see `opendesignr breakpoint add`). Currently applies to html (vite/next get breakpoints emit in a follow-up).",
     "off",
   )
   .option("--motion-at <time>", "Motion seek point for static exports: start | end | milliseconds", "end")
@@ -574,7 +574,7 @@ skills
   .command("refresh-builtin")
   .alias("refresh")
   .description(
-    "Re-copy boardwright-authored skills (boardwright-system, boardwright-tokens, logo-creator) and animations.jsx from the shipped template into this project. Run after upgrading the boardwright CLI to pick up new guidance (e.g. Videos).",
+    "Re-copy opendesignr-authored skills (opendesignr-system, opendesignr-tokens, logo-creator) and animations.jsx from the shipped template into this project. Removes legacy boardwright-* skill dirs scaffolded before the rename. Run after upgrading the opendesignr CLI to pick up new guidance.",
   )
   .action(async () => {
     await runSkillsRefreshBuiltin();
@@ -744,13 +744,13 @@ video
 
 const cloud = program
   .command("cloud")
-  .description("Sync canvas projects with Boardwright Cloud (login, pull, push)");
+  .description("Sync canvas projects with OpenDesignr Cloud (login, pull, push)");
 
 cloud
   .command("login")
   .requiredOption("--token <pat>", "Personal access token (bwc_…) — issue from cloud dashboard")
   .option("--url <baseUrl>", "Control-plane base URL (default: production)")
-  .description("Save a cloud PAT to ~/.boardwright/cloud.json (mode 0600)")
+  .description("Save a cloud PAT to ~/.opendesignr/cloud.json (mode 0600; falls back to legacy ~/.boardwright/cloud.json if present)")
   .action(async (opts: { token: string; url?: string }) => {
     await runCloudLogin({ token: opts.token, url: opts.url });
   });
@@ -773,7 +773,7 @@ cloud
   .command("pull")
   .option("--slug <slug>", "Project slug (default: first project on the cloud)")
   .option("--force", "Overwrite existing local cloud-<slug>/ directory")
-  .description("Download a cloud project archive into ~/Boardwright/cloud-<slug>/")
+  .description("Download a cloud project archive into ~/OpenDesignr/cloud-<slug>/")
   .action(async (opts: { slug?: string; force?: boolean }) => {
     await runCloudPull({ slug: opts.slug, force: !!opts.force });
   });
@@ -796,6 +796,6 @@ program
 
 program.parseAsync(process.argv).catch((err: unknown) => {
   const msg = err instanceof Error ? err.message : String(err);
-  console.error(`\u001b[31mboardwright: ${msg}\u001b[0m`);
+  console.error(`\u001b[31mopendesignr: ${msg}\u001b[0m`);
   process.exit(1);
 });

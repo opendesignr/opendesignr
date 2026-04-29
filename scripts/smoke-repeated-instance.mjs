@@ -7,7 +7,7 @@ import { resolve } from "node:path";
 import { chromium } from "playwright";
 
 const CLI = resolve("dist/cli.js");
-const CWD = "/Volumes/T7/github/boardwright-canvas";
+const CWD = "/Volumes/T7/github/opendesignr-canvas";
 
 async function waitForServer(port, timeoutMs = 12000) {
   const start = Date.now();
@@ -21,7 +21,7 @@ async function waitForServer(port, timeoutMs = 12000) {
 const port = 9473;
 const server = spawn(process.execPath, [CLI, "serve", "--port", String(port)], {
   cwd: CWD,
-  env: { ...process.env, BOARDWRIGHT_NO_SKILLS: "1" },
+  env: { ...process.env, OPENDESIGNR_NO_SKILLS: "1" },
   stdio: ["ignore", "pipe", "pipe"],
 });
 server.stderr.on("data", (d) => process.stderr.write("[srv] " + d));

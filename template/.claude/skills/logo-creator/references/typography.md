@@ -52,7 +52,7 @@ The host app may not have all of these typefaces. In the brand metadata, name th
 | `<text>` element | Quick concept previews; when typeface is guaranteed available; when wordmark must remain editable as text in the host app |
 | Filled paths | Final production logos; whenever letterform modifications are applied; whenever typeface availability is uncertain |
 
-Default for production output: **paths**. The host app can re-render from `<text>` if it wants to (Boardwright likely does for the unmodified case), but production-ready means paths.
+Default for production output: **paths**. The host app can re-render from `<text>` if it wants to (OpenDesignr likely does for the unmodified case), but production-ready means paths.
 
 If the user requests "keep it editable as text," use `<text>` with a `font-family` and `font-weight`, and document the exact spec in metadata so the host app can re-render.
 

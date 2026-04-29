@@ -1,4 +1,4 @@
-// Default board for `boardwright init`. Uses primitives + tokens exposed on window.
+// Default board for `opendesignr init`. Uses primitives + tokens exposed on window.
 // Edit this file → save → tab auto-reloads.
 
 const { Box, Card, Text, Stack } = window;
@@ -9,7 +9,7 @@ function Hello() {
     <Box width={1320} height={2868} bg={T.color.cream}>
       <Stack direction="column" gap={T.space[6]} style={{ padding: `${T.space[8] * 2}px ${T.space[7]}px` }}>
         <Text size={96} weight={800} color={T.color.brand} letterSpacing={-2.2}>
-          Hello, Boardwright
+          Hello, OpenDesignr
         </Text>
         <Text size={40} weight={500} color={T.color.inkSoft} letterSpacing={-0.4}>
           Edit · Save · Watch the browser reload.
@@ -32,7 +32,7 @@ function Hello() {
               3. Save — this page refreshes within ~100 ms.
             </Text>
             <Text size={28} color={T.color.inkSoft} lineHeight={1.5}>
-              4. When ready: `boardwright render` to export PNGs.
+              4. When ready: `opendesignr render` to export PNGs.
             </Text>
           </Stack>
         </Card>
@@ -44,7 +44,7 @@ function Hello() {
             </Text>
             <Text size={26} color={T.color.ink} lineHeight={1.5}>
               Drop a JSX file under <code>boards/</code>, register it in
-              <code> boardwright.config.js</code>, then visit
+              <code> opendesignr.config.js</code>, then visit
               <code> /?board=your-name</code>.
             </Text>
           </Stack>

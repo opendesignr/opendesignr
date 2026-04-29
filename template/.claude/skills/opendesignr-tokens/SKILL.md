@@ -1,12 +1,12 @@
 ---
-name: boardwright-tokens
-description: Design-token discipline for Boardwright canvases. Invoke whenever you pick a color, spacing value, corner radius, shadow, or font — in a board, component, or style patch. Read `tokens/tokens.json` to see what's available before styling.
+name: opendesignr-tokens
+description: Design-token discipline for OpenDesignr canvases. Invoke whenever you pick a color, spacing value, corner radius, shadow, or font — in a board, component, or style patch. Read `tokens/tokens.json` to see what's available before styling.
 license: MIT
 ---
 
-# Boardwright tokens skill
+# OpenDesignr tokens skill
 
-Tokens are the **only source of truth** for visual values in a Boardwright canvas. A hardcoded hex, px, or font-family is always a bug.
+Tokens are the **only source of truth** for visual values in a OpenDesignr canvas. A hardcoded hex, px, or font-family is always a bug.
 
 ## The rule
 

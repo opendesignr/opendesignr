@@ -18,7 +18,7 @@ export interface SelectionCache {
 }
 
 export async function fetchSelection(serverUrl: string): Promise<SelectionCache> {
-  const res = await fetch(`${serverUrl}/__boardwright/selection`);
+  const res = await fetch(`${serverUrl}/__opendesignr/selection`);
   if (!res.ok) throw new Error(`selection fetch failed: ${res.status}`);
   return (await res.json()) as SelectionCache;
 }

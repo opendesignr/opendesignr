@@ -1,6 +1,6 @@
 {
-  "name": "Boardwright Import",
-  "id": "boardwright-import",
+  "name": "OpenDesignr Import",
+  "id": "opendesignr-import",
   "api": "1.0.0",
   "main": "code.js",
   "ui": "ui.html",

@@ -8,6 +8,7 @@ coverage/
 .env.*.local
 
 # Personal sandbox — never commit. If you need to test locally, scaffold elsewhere.
+opendesignr-canvas/
 boardwright-canvas/
 
 # IDE / OS cruft
@@ -15,7 +16,7 @@ boardwright-canvas/
 .vscode/
 *.swp
 
-# Credentials mirror (runtime only, lives in ~/.boardwright/)
+# Credentials mirror (runtime only, lives in ~/.opendesignr/)
 credentials.json
 
 # Build / cache artifacts

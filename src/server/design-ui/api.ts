@@ -2,7 +2,7 @@ export const API_SCRIPT = String.raw`
   function api(method, path, body) {
     var opts = { method: method, headers: { 'Content-Type': 'application/json' } };
     if (body != null) opts.body = JSON.stringify(body);
-    return fetch('/__boardwright/ds' + path, opts).then(function (r) {
+    return fetch('/__opendesignr/ds' + path, opts).then(function (r) {
       return r.json().then(function (j) {
         if (!r.ok || j.ok === false) {
           var msg = (j && j.reason) ? j.reason : ('HTTP ' + r.status);

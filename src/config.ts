@@ -83,12 +83,25 @@ const DEFAULT_CONFIG: BoardwrightConfig = {
   render: { defaultScale: 1, out: "./out" },
 };
 
+/** Filenames the loader will try, newest first. New canvases scaffold
+ * `opendesignr.config.js`; canvases scaffolded before the rename keep using
+ * `boardwright.config.js` until the user renames manually. */
+export const CONFIG_FILENAMES = ["opendesignr.config.js", "boardwright.config.js"] as const;
+
+export function findConfigPath(cwd: string): string | null {
+  for (const name of CONFIG_FILENAMES) {
+    const p = resolve(cwd, name);
+    if (existsSync(p)) return p;
+  }
+  return null;
+}
+
 export async function loadConfig(cwd: string): Promise<BoardwrightConfig> {
-  const configPath = resolve(cwd, "boardwright.config.js");
-  if (!existsSync(configPath)) {
+  const configPath = findConfigPath(cwd);
+  if (!configPath) {
     return DEFAULT_CONFIG;
   }
-  // Cache-bust the dynamic import so edits to boardwright.config.js
+  // Cache-bust the dynamic import so edits to the config file
   // are picked up on every request without restarting the server.
   const url = pathToFileURL(configPath).href + `?t=${Date.now()}`;
   const mod = (await import(url)) as {
@@ -97,7 +110,7 @@ export async function loadConfig(cwd: string): Promise<BoardwrightConfig> {
   const cfg = mod.default;
   if (!cfg || !Array.isArray(cfg.boards)) {
     throw new Error(
-      "boardwright.config.js must export a default { boards: [...] } object",
+      "opendesignr.config.js (or legacy boardwright.config.js) must export a default { boards: [...] } object",
     );
   }
   for (const b of cfg.boards) {
@@ -145,7 +158,7 @@ export async function loadConfig(cwd: string): Promise<BoardwrightConfig> {
   }
   if (cfg.videos !== undefined) {
     if (!Array.isArray(cfg.videos)) {
-      throw new Error("boardwright.config.js: videos must be an array");
+      throw new Error("opendesignr.config.js: videos must be an array");
     }
     const seenVideo = new Set<string>();
     for (const v of cfg.videos) {

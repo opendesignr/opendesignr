@@ -209,7 +209,7 @@ export const CHAT_SELECTION_SCRIPT = String.raw`
     var rect = target.getBoundingClientRect();
     // Resolve which board this element belongs to. If in iframe, read the
     // frame's meta. Otherwise, read the main doc's meta (single-board view).
-    var meta = doc.querySelector('meta[name="boardwright:board"]');
+    var meta = doc.querySelector('meta[name="opendesignr:board"]');
     var boardName = meta ? meta.getAttribute('content') || '?' : '?';
     var boardW = meta ? parseInt(meta.getAttribute('data-width') || '0', 10) : 0;
     var boardH = meta ? parseInt(meta.getAttribute('data-height') || '0', 10) : 0;
@@ -233,8 +233,8 @@ export const CHAT_SELECTION_SCRIPT = String.raw`
     //   2. Alt-click bypasses (1) and returns the deepest clicked element,
     //      so power users can still reach component internals to edit the
     //      component itself.
-    // The boardEntry meta is injected by dev-server (<meta name="boardwright:entry">).
-    var boardEntryMeta = doc.querySelector('meta[name="boardwright:entry"]');
+    // The boardEntry meta is injected by dev-server (<meta name="opendesignr:entry">).
+    var boardEntryMeta = doc.querySelector('meta[name="opendesignr:entry"]');
     var boardEntry = boardEntryMeta ? boardEntryMeta.getAttribute('content') || '' : '';
     function readLocDeep(node) {
       var n = node;

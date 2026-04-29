@@ -1,4 +1,3 @@
-import { homedir } from "node:os";
 import { resolve } from "node:path";
 import {
   existsSync,
@@ -8,8 +7,10 @@ import {
   readFileSync,
   unlinkSync,
 } from "node:fs";
+import { readEnv } from "../env-alias.js";
+import { WORKSPACE_DIR } from "../workspace.js";
 
-const CRED_DIR = resolve(homedir(), ".boardwright");
+const CRED_DIR = WORKSPACE_DIR;
 const CRED_FILE = resolve(CRED_DIR, "credentials.json");
 export const CREDENTIALS_FILE = CRED_FILE;
 
@@ -87,10 +88,10 @@ function clearCredentialKey(key: keyof Credentials): void {
 
 /**
  * Resolve the OpenCode Go API key from env or credentials file.
- * Looks at BOARDWRIGHT_OPENCODE_API_KEY (preferred).
+ * Looks at OPENDESIGNR_OPENCODE_API_KEY (preferred), falling back to BOARDWRIGHT_OPENCODE_API_KEY.
  */
 export function resolveOpencodeApiKey(): string | null {
-  const envKey = process.env.BOARDWRIGHT_OPENCODE_API_KEY;
+  const envKey = readEnv("OPENDESIGNR_OPENCODE_API_KEY", "BOARDWRIGHT_OPENCODE_API_KEY");
   if (envKey) return envKey;
   const stored = readCredentials().opencode_api_key;
   return stored ?? null;

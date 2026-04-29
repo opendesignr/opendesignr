@@ -1,4 +1,4 @@
-# Contributing to Boardwright
+# Contributing to OpenDesignr
 
 Thanks for your interest! Here's how contributions work.
 
@@ -37,7 +37,7 @@ See [SECURITY.md](SECURITY.md). Please do not open public issues for vulnerabili
 
 ## Licensing
 
-By contributing, you agree that your contributions will be licensed under the [Apache License 2.0](LICENSE) and that the Maintainer may relicense them as described in the [CLA](CLA.md). This relicensing right exists so Boardwright can evolve its licensing strategy (e.g., enterprise BSL tier) without needing every contributor's retroactive consent.
+By contributing, you agree that your contributions will be licensed under the [Apache License 2.0](LICENSE) and that the Maintainer may relicense them as described in the [CLA](CLA.md). This relicensing right exists so OpenDesignr can evolve its licensing strategy (e.g., enterprise BSL tier) without needing every contributor's retroactive consent.
 
 ## Questions
 

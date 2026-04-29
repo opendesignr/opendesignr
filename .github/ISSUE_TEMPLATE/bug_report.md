@@ -18,7 +18,7 @@ labels: bug
 
 ## Environment
 
-- Boardwright version: <!-- run `boardwright --version` -->
+- OpenDesignr version: <!-- run `opendesignr --version` -->
 - Node version: <!-- `node --version` -->
 - OS:
 - Browser (if canvas-related):

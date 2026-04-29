@@ -1,12 +1,12 @@
-# Boardwright — DESIGN.md
+# OpenDesignr — DESIGN.md
 
-The authoritative design system for Boardwright itself: marketing site, docs,
+The authoritative design system for OpenDesignr itself: marketing site, docs,
 the overview HUD, the chat drawer, modals, dev-server chrome. **Not** the
 user's canvas — a scaffolded canvas owns its own look via `tokens/tokens.json`
 and `components/*.jsx`.
 
 Implemented values live in `src/server/ui-tokens.ts` (exports `UI_TOKENS` +
-`UI_TOKENS_CSS`, served at `/__boardwright/ui-tokens.css`). If this document
+`UI_TOKENS_CSS`, served at `/__opendesignr/ui-tokens.css`). If this document
 disagrees with the CSS file, the CSS file wins and this doc is the one that
 needs a patch.
 
@@ -49,7 +49,7 @@ Voice:     builder-to-builder, declarative, no SaaS adjectives
 
 ### 1.1 The one-sentence thesis
 
-Boardwright is a **quiet workbench for loud work**. The tool disappears so the
+OpenDesignr is a **quiet workbench for loud work**. The tool disappears so the
 output (renders, boards, motion, handoff bundles) can be the hero. Every
 design decision below is chosen to reduce visual noise in the chrome so the
 user's artboards — which may be any color, any density, any aesthetic — sit
@@ -582,10 +582,10 @@ looks clunky next to Geist's medium weight.
 
 ### 7.5 The ✦ mark
 
-Boardwright's only brand glyph. Six-pointed sparkle. Used:
+OpenDesignr's only brand glyph. Six-pointed sparkle. Used:
 
 - In the ✦ brand bubble (filled white on IKB).
-- Alongside the `Boardwright` wordmark in the nav (18px IKB glyph next to
+- Alongside the `OpenDesignr` wordmark in the nav (18px IKB glyph next to
   18/600 Geist sans wordmark).
 - As a favicon / apple-touch-icon (IKB on `#FBFAF6`).
 - Never decoratively inside body copy.
@@ -878,8 +878,8 @@ read calmer.
 
 1. **Builder-to-builder.** The reader is a developer who orchestrates
    AI agents. Assume they read `README.md`s for fun.
-2. **Declarative over aspirational.** "Boardwright renders a PNG." —
-   not "Boardwright empowers creators to unlock pixel-perfect output".
+2. **Declarative over aspirational.** "OpenDesignr renders a PNG." —
+   not "OpenDesignr empowers creators to unlock pixel-perfect output".
 3. **Concrete over generic.** "One 320 ms Playwright screenshot." —
    not "lightning-fast rendering".
 4. **Short sentences.** Fewer than 20 words, ideally. Long sentences in
@@ -896,9 +896,9 @@ read calmer.
   the pixels it just produced."*, *"Your agent has a sketchbook now."*
 - Direct second person: *"You scaffold a canvas. You edit a file. The
   browser reloads."*
-- Imperative in docs: *"Run `boardwright init`. Open
+- Imperative in docs: *"Run `opendesignr init`. Open
   `boards/hello.jsx`. Start typing."*
-- Dry humor in empty states: *"No boards yet. `boardwright add hello`
+- Dry humor in empty states: *"No boards yet. `opendesignr add hello`
   to begin."*
 
 **Forbidden:**
@@ -919,7 +919,7 @@ read calmer.
 | Homepage hero | Confident, poetic one-liner. Punch then breath. |
 | Feature sections | Direct, concrete, with real commands. |
 | Docs | Instructional. No hedging. Use *"use"*, *"run"*, *"add"*. |
-| Errors | Honest + actionable. *"Couldn't find board `og-card`. Run `boardwright list` to see what's scaffolded."* — never *"Oops! Something went wrong."* |
+| Errors | Honest + actionable. *"Couldn't find board `og-card`. Run `opendesignr list` to see what's scaffolded."* — never *"Oops! Something went wrong."* |
 | Empty states | One line of context + one CTA. |
 | Loading | A verb, not a noun. *"Rendering…"* (the one permitted ellipsis, because it's literally a duration). |
 | Success confirmation | Past tense, quiet. *"Saved."* *"Rendered."* Not *"Awesome!"*. |
@@ -1210,13 +1210,13 @@ to ink but refuses to abandon the blue.
 
 ## 16. Agent prompt guide
 
-When an AI agent is asked to generate a Boardwright-branded surface
+When an AI agent is asked to generate a OpenDesignr-branded surface
 (landing section, doc page, dashboard tile, marketing image, social
 card), paste the block below into the conversation. It is the minimum
 bar to match the system without reading this entire document.
 
 ```
-## Boardwright brand lock
+## OpenDesignr brand lock
 
 Theme:     Light / white (warm paper). Dark theme secondary.
 Surface:   var(--bw-bg-0)  #FBFAF6
@@ -1249,7 +1249,7 @@ Visual rules
 - every image goes in a paper frame (16px padding, bg-1, sh-md, r-lg)
 
 Component hygiene
-- always reuse .bw-* classes from /__boardwright/ui-tokens.css
+- always reuse .bw-* classes from /__opendesignr/ui-tokens.css
 - extend with modifiers (.bw-btn--new-variant), never fork the base rules
 - never add a new color variable without adding it to ui-tokens.ts first
 

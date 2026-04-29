@@ -18,17 +18,17 @@ The package's bin points at `./dist/cli.js`, so after `npm run build` you can ru
 ```bash
 node dist/cli.js init /tmp/canvas-test
 cd /tmp/canvas-test && npm install
-node /Users/ahmetgul/Documents/github/boardwright/dist/cli.js serve
+node /Volumes/T7/github/opendesignr/dist/cli.js serve
 ```
 
 The canvas project is where boards live; **this repo is only the tool**. Don't add boards to `template/` expecting to see them — `template/` is shipped verbatim by `init`.
 
 ## Architecture
 
-Boardwright is **two layers**:
+OpenDesignr is **two layers**:
 
 1. **This repo (the CLI)** — TypeScript in `src/`, bundled to `dist/cli.js`. Commands are registered in `src/cli.ts` and dispatched to handlers in `src/commands/`.
-2. **The scaffolded canvas project** (produced by `boardwright init` from `template/`) — a standalone directory with `boardwright.config.js`, `boards/*.jsx`, `components/*.jsx`, `tokens/tokens.json`. This is where the user / agent iterates.
+2. **The scaffolded canvas project** (produced by `opendesignr init` from `template/`) — a standalone directory with `opendesignr.config.js`, `boards/*.jsx`, `components/*.jsx`, `tokens/tokens.json`. This is where the user / agent iterates.
 
 Most non-obvious design choices cluster around making layer 2 a **zero-build, browser-only React environment** that an AI agent can drive.
 
@@ -43,7 +43,7 @@ Components register themselves on `window.*` (e.g. `window.Box = Box`). Boards r
 A `connect`-based HTTP server with three responsibilities:
 
 - **Serves the canvas project as static files** (scoped to the user's `cwd`, not this repo).
-- **Injects three things into `canvas.html` per-request**: the selected board's `<script>` tag, a `<meta name="boardwright:board">` for the HUD, and `/__boardwright/reload.js` which opens an SSE connection to `/__boardwright/events`.
+- **Injects three things into `canvas.html` per-request**: the selected board's `<script>` tag, a `<meta name="boardwright:board">` for the HUD, and `/__opendesignr/reload.js` which opens an SSE connection to `/__opendesignr/events`.
 - **Watches the project** with chokidar; any `.jsx` / tokens / config change triggers an SSE `reload` event.
 
 **Soft reload** is deliberate (see `RELOAD_SCRIPT` in `dev-server.ts`): instead of `location.reload()`, it re-fetches every user script, wraps each in an IIFE (so top-level `const`s don't collide with the originals), re-executes them, and swaps `#root` for a fresh DOM node. This preserves the chat drawer / overview state across edits. Full reload is the fallback if anything throws.
@@ -56,7 +56,7 @@ One giant HTML+JS blob served at `/` when no `?board=X` is set. Pan/zoom canvas 
 
 ### Source mutation (no AST)
 
-Boardwright deliberately does not depend on Babel server-side. Two modules implement JSX editing via text scanning:
+OpenDesignr deliberately does not depend on Babel server-side. Two modules implement JSX editing via text scanning:
 
 - `src/server/style-patch.ts` — merges a `style={{...}}` prop into a JSX open tag located via a text hint. Used by the overview's "Save" button.
 - `src/server/source-ops.ts` — finds a full element range (open tag + matching close tag) by balancing same-name tag depth. Used by Controls-panel delete / duplicate / copy / paste / group.
@@ -80,16 +80,16 @@ Stdio transport, four tools: `list_boards`, `get_tokens`, `watch_url`, `render_b
 
 ### Chat drawer (`src/server/chat.ts`, `chat-ui.ts`)
 
-The browser chat UI (injected at `/__boardwright/chat-ui.js`) POSTs to `/api/chat`, which proxies through `@anthropic-ai/claude-agent-sdk`. This means the drawer **reuses the user's Claude Code subscription credentials** — no API key required in the default path. `boardwright auth` exists for users who want to supply an explicit `ANTHROPIC_API_KEY` instead (stored in `~/.boardwright/credentials.json`, mode 0600).
+The browser chat UI (injected at `/__opendesignr/chat-ui.js`) POSTs to `/api/chat`, which proxies through `@anthropic-ai/claude-agent-sdk`. This means the drawer **reuses the user's Claude Code subscription credentials** — no API key required in the default path. `opendesignr auth` exists for users who want to supply an explicit `ANTHROPIC_API_KEY` instead (stored in `~/.opendesignr/credentials.json`, mode 0600).
 
 The `query()` call passes `settingSources: ['project']` — that's what makes the SDK pick up skills from `<cwd>/.claude/skills/*/SKILL.md` in the user's canvas. If you change this flag, skills silently stop working; there's no runtime error.
 
 ### Skills (`template/.claude/skills/*`, `src/commands/skills.ts`)
 
-Two Boardwright-authored skills ship in `template/` and are scaffolded into every canvas by `init`:
+Two OpenDesignr-authored skills ship in `template/` and are scaffolded into every canvas by `init`:
 
-- `boardwright-system` — canvas conventions, CLI usage, BOARD_CONTROLS, JSX well-formedness.
-- `boardwright-tokens` — token discipline.
+- `opendesignr-system` — canvas conventions, CLI usage, BOARD_CONTROLS, JSX well-formedness.
+- `opendesignr-tokens` — token discipline.
 
 `src/commands/skills.ts` exposes a curated catalog (frontend-design, web-design-guidelines, react-best-practices) and shells out to `npx skills add <url>` to install them into the user's `.claude/skills/`. When adding a new curated skill, just add an entry to `CATALOG` in that file — no other wiring needed, since the SDK auto-discovers whatever lands in the directory.
 
@@ -108,21 +108,27 @@ All board names must match `/^[a-z][a-z0-9-]*$/` (kebab-case). `toPascalCase` co
 
 ## Cloud parity rules
 
-The cloud version (`app.boardwright.dev`) is a thin SaaS shell that runs **this exact CLI**, unmodified, inside per-project Fly Machines. Pixel and behavior parity between local `boardwright home` and cloud depend on a small set of env-var seams. Treat these as load-bearing; don't bypass them.
+The cloud version (`app.opendesignr.dev`) is a thin SaaS shell that runs **this exact CLI**, unmodified, inside per-project Fly Machines. Pixel and behavior parity between local `opendesignr home` and cloud depend on a small set of env-var seams. Treat these as load-bearing; don't bypass them.
 
-- `BOARDWRIGHT_WORKSPACE_DIR` — overrides `~/.boardwright`. Cloud sets it to `/data/.boardwright` (volume + tmpfs overlay for credentials).
-- `BOARDWRIGHT_PROJECTS_DIR` — overrides `~/Boardwright`. Cloud sets it to `/data/projects` (Fly Volume mount).
-- `BOARDWRIGHT_SERVER_URL` — when an MCP session should reuse the parent's dev server instead of starting its own (already used by `serve` → embedded MCP).
-- `BOARDWRIGHT_MCP_HTTP_PORT` *(Phase 2)* — when set, MCP server uses `StreamableHTTPServerTransport` on this port instead of stdio. Cloud exposes this as `/mcp` per Machine so external Claude Code can drive cloud projects.
-- `BOARDWRIGHT_RENDER_UPLOAD_HOOK` — a script path; if set, `capture.ts` invokes it with the rendered PNG path after each render and waits for exit. Cloud uses this for Tigris S3 upload. Local users never set this.
-- `ANTHROPIC_API_KEY` (and `OPENAI_API_KEY`, `NVIDIA_API_KEY`, `BOARDWRIGHT_OPENCODE_API_KEY`) — env vars take precedence over `credentials.json`. Cloud injects KMS-decrypted keys this way.
+**Env-var alias bridge.** Each seam below is read via `src/env-alias.ts`'s `readEnv()` helper, which checks the new `OPENDESIGNR_*` name first, then falls back to the legacy `BOARDWRIGHT_*` name (with a one-line stderr deprecation warning when only the legacy is set). This keeps existing tenant containers and shell setups working through the rename. Cloud-side emitters should migrate to `OPENDESIGNR_*` at their next deploy; the legacy fallback will be removed no sooner than the first major release after the rename.
+
+- `OPENDESIGNR_WORKSPACE_DIR` (legacy `BOARDWRIGHT_WORKSPACE_DIR`) — overrides `~/.opendesignr`. Cloud sets it to `/data/.boardwright` (volume + tmpfs overlay for credentials).
+- `OPENDESIGNR_PROJECTS_DIR` (legacy `BOARDWRIGHT_PROJECTS_DIR`) — overrides `~/OpenDesignr`. Cloud sets it to `/data/projects` (Fly Volume mount).
+- `OPENDESIGNR_SERVER_URL` (legacy `BOARDWRIGHT_SERVER_URL`) — when an MCP session should reuse the parent's dev server instead of starting its own (already used by `serve` → embedded MCP).
+- `OPENDESIGNR_MCP_HTTP_PORT` (legacy `BOARDWRIGHT_MCP_HTTP_PORT`) — when set, MCP server uses `StreamableHTTPServerTransport` on this port instead of stdio. Cloud exposes this as `/mcp` per Machine so external Claude Code can drive cloud projects.
+- `OPENDESIGNR_RENDER_UPLOAD_HOOK` (legacy `BOARDWRIGHT_RENDER_UPLOAD_HOOK`) — a script path; if set, `capture.ts` invokes it with the rendered PNG path after each render and waits for exit. Cloud uses this for Tigris S3 upload. Local users never set this.
+- `ANTHROPIC_API_KEY` (and `OPENAI_API_KEY`, `NVIDIA_API_KEY`, `OPENDESIGNR_OPENCODE_API_KEY` (legacy `BOARDWRIGHT_OPENCODE_API_KEY`)) — env vars take precedence over `credentials.json`. Cloud injects KMS-decrypted keys this way.
 - `HOST=0.0.0.0` — `dev-server.ts` accepts any host string via `server.listen(port, host)`. Browser-side fetches and the SSE EventSource use relative URLs, so the bound host doesn't leak to clients.
+
+**Workspace dir migration.** First run on a machine that has a legacy `~/.boardwright/` but no `~/.opendesignr/` symlinks the new path to the legacy one (same for `~/Boardwright` ↔ `~/OpenDesignr`). Credentials, settings, and cloud creds carry over without a copy. To opt out, set `OPENDESIGNR_WORKSPACE_DIR` explicitly.
 
 **Hard invariant: total OSS-repo changes for cloud parity must stay under ~500 LOC across all phases.** If a cloud capability needs more than that here, it belongs in the cloud-control-plane / cloud-tenant-image private repos instead. Never fork the runtime to "make it cloud-friendly" — fix the env-var seam.
 
 **Don't touch for cloud reasons:** `template/canvas.html` (pinned CDN deps are parity-critical), `src/server/reload-script.ts` (iframe-postMessage protocol), `src/server/bw-runtime.ts` (Babel transform globals), `src/server/dev-server.ts` chokidar/SSE/injection logic. Behavior changes here break local users without warning.
 
 ## Deploying to `ringle` (Hetzner production)
+
+> **Rename note:** the OSS repo and npm package have been renamed to `opendesignr`, but the Hetzner host paths (`/srv/boardwright/`), container prefix (`bw-user-*`), tenant-image tag (`boardwright/tenant:latest`), and sibling repo dirs (`boardwright-cloud-stack/-tenant-image/-control-plane/-marketing`) are still on the legacy names. They will be migrated in a follow-up brief. Until then, treat every path/name below as the current state on disk.
 
 Cloud production runs on the SSH host `ringle` (root@46.62.237.104, Hetzner). Layout under `/srv/boardwright/`:
 

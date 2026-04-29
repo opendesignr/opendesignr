@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <!--BOARDWRIGHT:META-->
-    <title>Boardwright Canvas</title>
+    <!--OPENDESIGNR:META-->
+    <title>OpenDesignr Canvas</title>
     <style>
       html, body {
         margin: 0;
@@ -29,7 +29,7 @@
         background: #fff;
         transform-origin: top center;
       }
-      #boardwright-hud {
+      #opendesignr-hud {
         position: fixed;
         top: 12px;
         left: 12px;
@@ -50,29 +50,29 @@
     </style>
   </head>
   <body>
-    <div id="boardwright-hud">loading…</div>
+    <div id="opendesignr-hud">loading…</div>
     <div id="root"></div>
 
     <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" crossorigin></script>
     <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" crossorigin></script>
     <script src="https://unpkg.com/@babel/standalone@7.26.4/babel.min.js"></script>
-    <script src="/__boardwright/bw-runtime.js"></script>
+    <script src="/__opendesignr/bw-runtime.js"></script>
 
     <script type="text/bw-jsx" src="tokens.js"></script>
     <script type="text/bw-jsx" src="components/primitives.jsx"></script>
     <script type="text/bw-jsx" src="components/motion.jsx"></script>
     <script type="text/bw-jsx" src="components/icon.jsx"></script>
 
-    <!--BOARDWRIGHT:ANIMATIONS-->
+    <!--OPENDESIGNR:ANIMATIONS-->
 
-    <!--BOARDWRIGHT:BOARD-->
+    <!--OPENDESIGNR:BOARD-->
 
     <script>
       // Auto-fit the board to viewport (keeps aspect ratio, never upscales).
       // Inside an iframe (overview embed) we skip fitting — parent handles scaling.
       (function () {
         var embedded = window.self !== window.top;
-        var hud = document.getElementById('boardwright-hud');
+        var hud = document.getElementById('opendesignr-hud');
         if (embedded) {
           document.body.style.padding = '0';
           document.body.style.alignItems = 'flex-start';
@@ -97,7 +97,7 @@
         }
         function fit() {
           var root = document.getElementById('root');
-          var meta = document.querySelector('meta[name="boardwright:board"]');
+          var meta = document.querySelector('meta[name="opendesignr:board"]');
           if (!root || !meta) return;
           var w = parseInt(meta.getAttribute('data-width') || '0', 10);
           var h = parseInt(meta.getAttribute('data-height') || '0', 10);
@@ -122,6 +122,6 @@
       })();
     </script>
 
-    <!--BOARDWRIGHT:RELOAD-->
+    <!--OPENDESIGNR:RELOAD-->
   </body>
 </html>

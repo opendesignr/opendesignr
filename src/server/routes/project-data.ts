@@ -15,7 +15,7 @@ interface RouteMount {
 }
 
 export function installProjectDataRoutes(app: RouteMount, cwd: string): void {
-  app.use("/__boardwright/boards.json", async (_req, res) => {
+  app.use("/__opendesignr/boards.json", async (_req, res) => {
     const cfg = await loadConfig(cwd);
     res.setHeader("Cache-Control", "no-store");
     // `videos` is additive — older clients that only destructure `boards`
@@ -32,13 +32,13 @@ export function installProjectDataRoutes(app: RouteMount, cwd: string): void {
     sendJson(res, 200, { boards: cfg.boards, videos });
   });
 
-  app.use("/__boardwright/tokens-source.json", (req, res) =>
+  app.use("/__opendesignr/tokens-source.json", (req, res) =>
     handleTokensSource(req, res, cwd),
   );
-  app.use("/__boardwright/guides.json", (req, res) =>
+  app.use("/__opendesignr/guides.json", (req, res) =>
     handleGuides(req, res, cwd),
   );
-  app.use("/__boardwright/components.json", (_req, res) =>
+  app.use("/__opendesignr/components.json", (_req, res) =>
     handleComponents(res, cwd),
   );
   app.use("/api/boards", (req, res) => handleBoards(req, res, cwd));

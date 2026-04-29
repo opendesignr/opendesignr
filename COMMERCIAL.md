@@ -1,18 +1,18 @@
 # Commercial Licensing & Enterprise Support
 
-Boardwright is open source under the [Apache License 2.0](LICENSE). You can use, modify, and redistribute it — including commercially — with no fee and no permission needed.
+OpenDesignr is open source under the [Apache License 2.0](LICENSE). You can use, modify, and redistribute it — including commercially — with no fee and no permission needed.
 
 This document is for organizations that want **something beyond** what Apache 2.0 provides.
 
 ## When you might want a commercial arrangement
 
-- **On-premise deployment with SLA.** You want Boardwright Cloud running inside your VPC with a contractual uptime guarantee.
+- **On-premise deployment with SLA.** You want OpenDesignr Cloud running inside your VPC with a contractual uptime guarantee.
 - **Indemnification.** Your legal team requires a signed agreement where the Maintainer accepts liability for IP infringement claims — Apache 2.0 explicitly disclaims this.
 - **Custom onboarding and training.** Workshops for your design/engineering team, custom skill packs, bespoke board templates.
 - **Priority support.** Defined response times, a direct Slack/Teams channel, private security disclosures.
 - **Audit logging, SSO, RBAC.** Enterprise features kept outside the open source core (BSL or proprietary).
 - **Co-development.** You fund a feature that gets built and merged with priority.
-- **Trademark license.** You want to use the "Boardwright" name or logo in a derivative product (see [NOTICE](NOTICE)).
+- **Trademark license.** You want to use the "OpenDesignr" name or logo in a derivative product (see [NOTICE](NOTICE)).
 
 ## What Apache 2.0 already gives you for free
 
@@ -20,7 +20,7 @@ Before reaching out, confirm you actually need a commercial agreement. Apache 2.
 
 - Commercial use of the open source code, including inside proprietary products.
 - Modification and redistribution (with attribution).
-- Running Boardwright inside your organization indefinitely, at no cost.
+- Running OpenDesignr inside your organization indefinitely, at no cost.
 - Forking the repository.
 
 If all you need is the above, no license is required — just use the software.
@@ -51,4 +51,4 @@ You'll get a response within 3 business days. First call is free and scoped at 3
 
 ---
 
-Boardwright is currently maintained by a single developer. Commercial revenue directly funds the open source project.
+OpenDesignr is currently maintained by a single developer. Commercial revenue directly funds the open source project.

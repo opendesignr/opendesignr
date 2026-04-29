@@ -15,8 +15,9 @@ import type { ExportArtifact, EmitterContext } from "./pipeline.js";
  *   render.png                                   — pixel-true render
  *   ir.json                                      — full BoardIR
  *   boards/, components/, tokens/, tokens.js,
- *   boardwright.config.js, design-systems/       — raw canvas snapshot
- *   .claude/skills/boardwright-export-consumer/SKILL.md
+ *   opendesignr.config.js (or boardwright.config.js for legacy canvases),
+ *   design-systems/                              — raw canvas snapshot
+ *   .claude/skills/opendesignr-export-consumer/SKILL.md
  *                                                — resume-in-any-target skill
  */
 export async function emitAgent(ctx: EmitterContext): Promise<ExportArtifact[]> {
@@ -77,7 +78,10 @@ export async function emitAgent(ctx: EmitterContext): Promise<ExportArtifact[]> 
   // Pixel-true render.
   addFile(renderPng, "render.png");
 
-  // Raw canvas snapshot (same shape as project ZIP).
+  // Raw canvas snapshot (same shape as project ZIP). Ship whichever config
+  // filename the canvas uses — new canvases have opendesignr.config.js, legacy
+  // canvases have boardwright.config.js.
+  addFile(resolve(cwd, "opendesignr.config.js"), "opendesignr.config.js");
   addFile(resolve(cwd, "boardwright.config.js"), "boardwright.config.js");
   addFile(resolve(cwd, "tokens.js"), "tokens.js");
   addFile(resolve(cwd, "canvas.html"), "canvas.html");
@@ -92,14 +96,14 @@ export async function emitAgent(ctx: EmitterContext): Promise<ExportArtifact[]> 
   if (consumerSkill) {
     addFile(
       consumerSkill,
-      ".claude/skills/boardwright-export-consumer/SKILL.md",
+      ".claude/skills/opendesignr-export-consumer/SKILL.md",
     );
   } else {
     // Template not found on disk (rare in dev); inline a minimal fallback so
     // exports always ship a skill.
     addBuffer(
       FALLBACK_CONSUMER_SKILL,
-      ".claude/skills/boardwright-export-consumer/SKILL.md",
+      ".claude/skills/opendesignr-export-consumer/SKILL.md",
     );
   }
 
@@ -170,10 +174,11 @@ function buildExportMd(
 - \`components/\` — reusable primitives the board consumes. Source of truth
   for how \`Box\`, \`Text\`, etc. are implemented.
 - \`tokens/tokens.json\` + \`tokens.js\` — design tokens.
-- \`boardwright.config.js\` — board metadata (dimensions, entry path).
+- \`opendesignr.config.js\` (or legacy \`boardwright.config.js\`) — board metadata
+  (dimensions, entry path).
 - \`canvas.html\` — the zero-build runtime. You can literally open this in a
   browser after extracting to see the canvas live.
-- \`.claude/skills/boardwright-export-consumer/SKILL.md\` — an auto-loading
+- \`.claude/skills/opendesignr-export-consumer/SKILL.md\` — an auto-loading
   skill that teaches a Claude-family agent how to consume this bundle.
 
 ## Tokens
@@ -197,46 +202,48 @@ ${dsList}
 Paste this into Claude Code / Cursor / Windsurf after extracting the bundle:
 
 \`\`\`
-I have a Boardwright export in this directory. The visual target is
+I have an OpenDesignr export in this directory. The visual target is
 @render.png. The structured design data is in @ir.json. The original JSX
 source is in @boards/ and primitives in @components/.
 
 Your job: ${opts.target ?? "<describe what you want — port to X, recreate in Y, resume in Z>"}
 
 Rules:
-1. Read the \`boardwright-export-consumer\` skill first (auto-loaded from
+1. Read the \`opendesignr-export-consumer\` skill first (auto-loaded from
    .claude/skills/).
 2. Treat \`render.png\` as ground truth for pixels, but derive structure and
    semantics from \`ir.json\`.
-3. If the target is a real framework (not Boardwright), unwrap window.*
+3. If the target is a real framework (not OpenDesignr), unwrap window.*
    primitives to imports, and map each \`T.color.*\` / \`T.space[*]\` to the
    target's design-system token equivalents.
-4. Do not introduce boardwright as a runtime dep — this is a design spec.
+4. Do not introduce opendesignr as a runtime dep — this is a design spec.
 \`\`\`
 
-## Resuming this board in a new Boardwright project
+## Resuming this board in a new OpenDesignr project
 
 \`\`\`sh
 mkdir resumed-canvas && cd resumed-canvas
-npx boardwright init .
+npx opendesignr init .
 # Overwrite the scaffold with the bundle contents:
-cp -r ../boards ../components ../tokens ../boardwright.config.js .
+cp -r ../boards ../components ../tokens ../opendesignr.config.js .
 cp ../tokens.js ../canvas.html . 2>/dev/null || true
 npm install
-npx boardwright serve
+npx opendesignr serve
 \`\`\`
 `;
 }
 
 function locateConsumerSkill(_cwd: string): string | null {
   // The skill ships in the published package under template/.claude/skills/
-  // and is also scaffolded into each canvas by `boardwright init`. Try the
+  // and is also scaffolded into each canvas by `opendesignr init`. Try the
   // canvas path first (agent might have customized it), then fall back to the
-  // boardwright package template.
+  // opendesignr package template. Also fall back to the legacy boardwright-*
+  // location for canvases scaffolded before the rename.
   const __dirname = dirname(fileURLToPath(import.meta.url));
   const candidates = [
+    resolve(_cwd, ".claude/skills/opendesignr-export-consumer/SKILL.md"),
     resolve(_cwd, ".claude/skills/boardwright-export-consumer/SKILL.md"),
-    resolve(__dirname, "../../template/.claude/skills/boardwright-export-consumer/SKILL.md"),
+    resolve(__dirname, "../../template/.claude/skills/opendesignr-export-consumer/SKILL.md"),
   ];
   for (const c of candidates) {
     if (existsSync(c)) return c;
@@ -245,13 +252,13 @@ function locateConsumerSkill(_cwd: string): string | null {
 }
 
 const FALLBACK_CONSUMER_SKILL = `---
-name: boardwright-export-consumer
-description: Resume or port a Boardwright export. Invoke when you see a Boardwright export bundle (EXPORT.md + ir.json + render.png + boards/) and the user asks to continue, port, or recreate it in any framework.
+name: opendesignr-export-consumer
+description: Resume or port an OpenDesignr export. Invoke when you see an OpenDesignr export bundle (EXPORT.md + ir.json + render.png + boards/) and the user asks to continue, port, or recreate it in any framework.
 ---
 
-# Consuming a Boardwright Export
+# Consuming an OpenDesignr Export
 
-You are looking at a Boardwright export bundle. Read EXPORT.md first for full
+You are looking at an OpenDesignr export bundle. Read EXPORT.md first for full
 context, then:
 
 1. **Visual target**: render.png is pixel-ground-truth.

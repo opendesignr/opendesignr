@@ -18,5 +18,5 @@ labels: enhancement
 
 ## Does it fit the "zero-build canvas for agents" thesis?
 
-<!-- Boardwright deliberately avoids bundlers, server-side AST, and heavy deps
+<!-- OpenDesignr deliberately avoids bundlers, server-side AST, and heavy deps
 in the user canvas. Features that break this are unlikely to be accepted. -->

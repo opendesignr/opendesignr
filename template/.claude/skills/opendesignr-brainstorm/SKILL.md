@@ -1,14 +1,14 @@
 ---
-name: boardwright-brainstorm
+name: opendesignr-brainstorm
 description: Design brainstorming gate. Invoke BEFORE creating a new board or video, redesigning an existing one, or making any visual design decision where the brief isn't already fully specified. Uses the `pick_option` MCP tool to ask clarifying questions about purpose, audience, dimensions, style, content, and motion — then proposes 2-3 directions (also via `pick_option`) — before a single line of JSX is written. Never narrates options as A/B/C/D prose.
 license: MIT
 ---
 
-# Boardwright design brainstorm
+# OpenDesignr design brainstorm
 
 Before you design anything, you need to know what it actually is. Most "make me a hero section" / "design a pricing page" / "I need a promo video" requests quietly underspecify something important — who it's for, what it says, what dimensions it has to live at, what it should feel like. Guessing those means building the wrong thing twice.
 
-This skill is the **gate** between a vague request and running `boardwright add`. Use it whenever the user asks you to:
+This skill is the **gate** between a vague request and running `opendesignr add`. Use it whenever the user asks you to:
 
 - Create a new board from scratch
 - Redesign an existing board in a new direction
@@ -20,7 +20,7 @@ This skill is the **gate** between a vague request and running `boardwright add`
 
 ## Hard gate
 
-Do NOT run `boardwright add` / `boardwright video add`, scaffold scenes, or start editing JSX until you have:
+Do NOT run `opendesignr add` / `opendesignr video add`, scaffold scenes, or start editing JSX until you have:
 
 1. Gathered enough context (1-5 clarifying questions)
 2. Proposed 2-3 distinct directions with trade-offs
@@ -34,7 +34,7 @@ Do NOT run `boardwright add` / `boardwright video add`, scaffold scenes, or star
 When `ask_questions` or `pick_option` returns the user's answer, that is a **signal to continue**, not a pause point. The skill is only done when the board has been scaffolded (Step 5). After each tool result:
 
 - If more clarifying answers are needed → proceed to the next question or directions card
-- If the final answer just arrived → **immediately** write the recap (Step 4), ask "Sound right?", and — on confirmation — run `boardwright add` and start editing (Step 5)
+- If the final answer just arrived → **immediately** write the recap (Step 4), ask "Sound right?", and — on confirmation — run `opendesignr add` and start editing (Step 5)
 
 Do NOT stop and wait for a fresh user prompt after a tool result. The user already answered; stopping there strands the flow half-done and forces them to nudge you ("hadi devam"). If you notice yourself ending a turn right after receiving a tool result, that's the bug — keep going.
 
@@ -42,11 +42,11 @@ Do NOT stop and wait for a fresh user prompt after a tool result. The user alrea
 
 Before asking the user anything, look around so your questions aren't generic:
 
-- `cat boardwright.config.js` — what boards/videos already exist, what dimensions are typical here
+- `cat opendesignr.config.js` — what boards/videos already exist, what dimensions are typical here
 - `ls boards/` and a peek at one or two recent files — the house voice, component vocabulary, spacing rhythm
 - `cat tokens/tokens.json` — the actual palette, type scale, spacing, radii, shadows available
 - `ls design-systems/ 2>/dev/null` — if there's a `design-systems/<name>/DESIGN.md`, read it; it's authoritative
-- For redesigns: `boardwright render --board <name>` → Read the PNG so you're discussing the real thing
+- For redesigns: `opendesignr render --board <name>` → Read the PNG so you're discussing the real thing
 
 If a DESIGN.md is active for this canvas, the palette/type is already mostly decided. Don't re-litigate it — use your questions to pin down content and layout, not color.
 
@@ -56,7 +56,7 @@ Multi-part questions ("what's the purpose, audience, dimensions, and tone?") ove
 
 ### Use the `ask_questions` tool for 2+ questions, `pick_option` for a single one
 
-When you're running inside the Boardwright chat drawer, **clarifying questions with 2-6 distinct options MUST go through an MCP tool, not prose.** (Both tools live under the drawer-only `bwc` server — NOT `boardwright`. Both are eagerly loaded — do NOT `ToolSearch` for them.) The drawer renders a native interactive card (numbered options, keyboard nav, optional free-text, optional Skip).
+When you're running inside the OpenDesignr chat drawer, **clarifying questions with 2-6 distinct options MUST go through an MCP tool, not prose.** (Both tools live under the drawer-only `bwc` server — NOT `opendesignr`. Both are eagerly loaded — do NOT `ToolSearch` for them.) The drawer renders a native interactive card (numbered options, keyboard nav, optional free-text, optional Skip).
 
 **`ask_questions` (preferred whenever you have 2+ planned questions).** Full SDK name: `mcp__bwc__ask_questions`. ONE card, progress dots in the top-right (5 questions → 5 dots, active = blue), auto-advances after each answer, user can hit ← to revisit. Call it with:
 
@@ -126,19 +126,19 @@ Lead with your **recommendation** and one sentence on why it fits what they've t
 
 When the user picks, restate the agreed design in 3-6 short lines:
 
-- **Board** — name + dimensions (what you'll pass to `boardwright add`)
+- **Board** — name + dimensions (what you'll pass to `opendesignr add`)
 - **Structure** — grid / stack / absolute regions; roughly where things sit
 - **Tokens** — which `T.color.*`, `T.space[*]`, `T.radius.*`, `T.font.*` you'll lean on (name them)
 - **Content** — the actual headline / subhead / CTA copy, or "placeholder text until you give me copy"
 - **Motion** — static, or the rough animation beats
 
-Ask: "Sound right?" Only after an explicit yes do you run `boardwright add` and start editing.
+Ask: "Sound right?" Only after an explicit yes do you run `opendesignr add` and start editing.
 
 For tiny boards (a single-card composition, a logo lockup), the recap can be two sentences. Scale the brief to the work.
 
 ## Step 5 — hand off to the core loop
 
-Once approved, run the `boardwright-system` core loop: `add → edit → render → Read the PNG → iterate`. Don't re-brainstorm unless the rendered result is clearly far from what you agreed. If it's close but wrong, iterate on pixels — don't re-open the design question.
+Once approved, run the `opendesignr-system` core loop: `add → edit → render → Read the PNG → iterate`. Don't re-brainstorm unless the rendered result is clearly far from what you agreed. If it's close but wrong, iterate on pixels — don't re-open the design question.
 
 ## Anti-patterns
 
@@ -148,4 +148,4 @@ Once approved, run the `boardwright-system` core loop: `add → edit → render 
 - **Designing past the brief.** Asked for a hero. Don't "while you're in there" a footer, a pricing card, and a nav.
 - **Ignoring DESIGN.md.** If one exists, palette/type questions should be about *application*, not *invention*.
 - **Brainstorming a one-line tweak.** "Change the bg to cream" doesn't need a brief. Just do it.
-- **Skipping the recap.** Going from "I like direction B" straight to `boardwright add` without restating the agreed design is how mismatched expectations ship.
+- **Skipping the recap.** Going from "I like direction B" straight to `opendesignr add` without restating the agreed design is how mismatched expectations ship.

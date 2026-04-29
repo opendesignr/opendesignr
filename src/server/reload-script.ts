@@ -1,4 +1,4 @@
-// Browser-side soft reload runtime served at /__boardwright/reload.js.
+// Browser-side soft reload runtime served at /__opendesignr/reload.js.
 
 export const RELOAD_SCRIPT = `
 (function () {
@@ -10,7 +10,7 @@ export const RELOAD_SCRIPT = `
     if (src.indexOf('http://') === 0) return false;
     if (src.indexOf('https://') === 0) return false;
     if (src.indexOf('//') === 0) return false;
-    if (src.indexOf('/__boardwright/') === 0) return false;
+    if (src.indexOf('/__opendesignr/') === 0) return false;
     return true;  // tokens.js, components/*.jsx, boards/*.jsx
   }
 
@@ -80,7 +80,7 @@ export const RELOAD_SCRIPT = `
 
       // Fire a custom event so other in-page listeners (future extensions)
       // can observe soft reloads without polling.
-      window.dispatchEvent(new CustomEvent('boardwright:softreload'));
+      window.dispatchEvent(new CustomEvent('opendesignr:softreload'));
     } catch (e) {
       console.warn('[boardwright] soft-reload failed, doing full reload:', e);
       window.location.reload();
@@ -96,7 +96,7 @@ export const RELOAD_SCRIPT = `
 
   function boardName() {
     try {
-      var m = document.querySelector('meta[name="boardwright:board"]');
+      var m = document.querySelector('meta[name="opendesignr:board"]');
       return m ? m.getAttribute('content') || '' : '';
     } catch (_) { return ''; }
   }
@@ -116,7 +116,7 @@ export const RELOAD_SCRIPT = `
   var isEmbedded = window.top !== window;
   if (isEmbedded) {
     // After the board mounts (or remounts), re-announce controls to the parent.
-    window.addEventListener('boardwright:softreload', function () {
+    window.addEventListener('opendesignr:softreload', function () {
       setTimeout(postControlsUp, 10);
     });
     // Embedded in the overview — the parent holds the single EventSource
@@ -156,15 +156,15 @@ export const RELOAD_SCRIPT = `
   }
   function myFrameKey() {
     try {
-      var bm = document.querySelector('meta[name="boardwright:board"]');
+      var bm = document.querySelector('meta[name="opendesignr:board"]');
       if (bm && bm.getAttribute('content')) return 'board:' + bm.getAttribute('content');
-      var vm = document.querySelector('meta[name="boardwright:video"]');
+      var vm = document.querySelector('meta[name="opendesignr:video"]');
       if (vm && vm.getAttribute('content')) return 'video:' + vm.getAttribute('content');
     } catch (_) {}
     return '';
   }
   try {
-    var es = new EventSource('/__boardwright/events');
+    var es = new EventSource('/__opendesignr/events');
     es.addEventListener('reload', function (ev) {
       // Scoped reload: if the server tells us which board/video actually
       // changed and this page is viewing a different one, stay put. Falls

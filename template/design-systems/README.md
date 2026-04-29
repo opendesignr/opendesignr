@@ -12,22 +12,22 @@ design-systems/
     DESIGN.md
 ```
 
-Managed by the `boardwright` CLI:
+Managed by the `opendesignr` CLI:
 
 | Command | What it does |
 |---|---|
-| `boardwright ds catalog` | List 69 curated systems (linear.app, stripe, notion, …). |
-| `boardwright ds add <slug>` | Download the curated `DESIGN.md` into `design-systems/<slug>/`. |
-| `boardwright ds new <name>` | Scaffold a blank 9-section template for a custom system. |
-| `boardwright ds list` | Show what's installed here. |
-| `boardwright ds remove <name>` | Delete a design system folder. |
+| `opendesignr ds catalog` | List 69 curated systems (linear.app, stripe, notion, …). |
+| `opendesignr ds add <slug>` | Download the curated `DESIGN.md` into `design-systems/<slug>/`. |
+| `opendesignr ds new <name>` | Scaffold a blank 9-section template for a custom system. |
+| `opendesignr ds list` | Show what's installed here. |
+| `opendesignr ds remove <name>` | Delete a design system folder. |
 
 Once a `DESIGN.md` is present, tell the chat drawer:
 
 > Use `design-systems/linear.app/DESIGN.md` as the style guide for this board.
 
 The agent will read it before styling and fall back to `tokens/tokens.json` for
-the Boardwright-specific `T.color.*`, `T.space[*]`, etc. tokens.
+the OpenDesignr-specific `T.color.*`, `T.space[*]`, etc. tokens.
 
 `DESIGN.md` format reference: https://stitch.withgoogle.com/docs/design-md/format/
 Curated source: https://github.com/VoltAgent/awesome-design-md

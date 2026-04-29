@@ -62,7 +62,7 @@ export function buildBoardwrightHttpTools(): BwToolExec[] {
       "get_current_selection",
       "Return whatever element(s) the user currently has selected in the Boardwright overview. Each item includes a 'loc' source stamp, rendered text, tag, bounding rect, and computed styles. Use this BEFORE editing when the user says 'this' / 'the selected thing'.",
       { type: "object", properties: {}, additionalProperties: false },
-      async (_args, ctx) => getJson(ctx.serverUrl, "/__boardwright/get-current-selection", ctx.signal),
+      async (_args, ctx) => getJson(ctx.serverUrl, "/__opendesignr/get-current-selection", ctx.signal),
     ),
     bwTool(
       "patch_selected_style",
@@ -80,7 +80,7 @@ export function buildBoardwrightHttpTools(): BwToolExec[] {
         additionalProperties: false,
       },
       async (args, ctx) => {
-        const sel = await getJson(ctx.serverUrl, "/__boardwright/get-current-selection", ctx.signal);
+        const sel = await getJson(ctx.serverUrl, "/__opendesignr/get-current-selection", ctx.signal);
         let parsed: { board?: string; items?: Array<{ loc?: string | null; text?: string | null }> };
         try {
           parsed = JSON.parse(sel);
@@ -101,7 +101,7 @@ export function buildBoardwrightHttpTools(): BwToolExec[] {
         }
         return postJson(
           ctx.serverUrl,
-          "/__boardwright/patch-style",
+          "/__opendesignr/patch-style",
           { board: parsed.board, patches },
           ctx.signal,
         );
@@ -128,7 +128,7 @@ export function buildBoardwrightHttpTools(): BwToolExec[] {
       async (args, ctx) =>
         postJson(
           ctx.serverUrl,
-          "/__boardwright/patch-style",
+          "/__opendesignr/patch-style",
           {
             board: args.board,
             hint: { loc: args.loc, text: args.text },
@@ -152,7 +152,7 @@ export function buildBoardwrightHttpTools(): BwToolExec[] {
         additionalProperties: false,
       },
       async (args, ctx) =>
-        postJson(ctx.serverUrl, "/__boardwright/align-selection", { mode: args.mode }, ctx.signal),
+        postJson(ctx.serverUrl, "/__opendesignr/align-selection", { mode: args.mode }, ctx.signal),
     ),
     bwTool(
       "distribute_selection",
@@ -164,7 +164,7 @@ export function buildBoardwrightHttpTools(): BwToolExec[] {
         additionalProperties: false,
       },
       async (args, ctx) =>
-        postJson(ctx.serverUrl, "/__boardwright/distribute-selection", { axis: args.axis }, ctx.signal),
+        postJson(ctx.serverUrl, "/__opendesignr/distribute-selection", { axis: args.axis }, ctx.signal),
     ),
     bwTool(
       "replace_text",
@@ -183,7 +183,7 @@ export function buildBoardwrightHttpTools(): BwToolExec[] {
       async (args, ctx) =>
         postJson(
           ctx.serverUrl,
-          "/__boardwright/source-op",
+          "/__opendesignr/source-op",
           {
             board: args.board,
             op: "replace-text",
@@ -210,7 +210,7 @@ export function buildBoardwrightHttpTools(): BwToolExec[] {
       async (args, ctx) =>
         postJson(
           ctx.serverUrl,
-          "/__boardwright/source-op",
+          "/__opendesignr/source-op",
           {
             board: args.board,
             op: "move",
@@ -247,7 +247,7 @@ export function buildBoardwrightHttpTools(): BwToolExec[] {
         }
         return postJson(
           ctx.serverUrl,
-          "/__boardwright/source-op",
+          "/__opendesignr/source-op",
           {
             board: args.board,
             op: "insert",
@@ -288,7 +288,7 @@ export function buildBoardwrightHttpTools(): BwToolExec[] {
         additionalProperties: false,
       },
       async (args, ctx) =>
-        postJson(ctx.serverUrl, "/__boardwright/generate-image", args, ctx.signal),
+        postJson(ctx.serverUrl, "/__opendesignr/generate-image", args, ctx.signal),
     ),
   ];
 }

@@ -33,7 +33,7 @@ async function main() {
   const port = 9472;
   const server = spawn(process.execPath, [CLI, "serve", "--port", String(port)], {
     cwd,
-    env: { ...process.env, BOARDWRIGHT_NO_SKILLS: "1" },
+    env: { ...process.env, OPENDESIGNR_NO_SKILLS: "1" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   server.stderr.on("data", (d) => process.stderr.write("[srv] " + d));
@@ -59,7 +59,7 @@ async function main() {
     // of Card is "components/primitives.jsx:<line>:<col>") and walk the
     // React fiber ourselves to verify callerLoc resolution.
     const result = await page.evaluate(() => {
-      const boardEntry = document.querySelector('meta[name="boardwright:entry"]')?.getAttribute("content") || "";
+      const boardEntry = document.querySelector('meta[name="opendesignr:entry"]')?.getAttribute("content") || "";
       // Grab the first Card's outer div. Card renders a Box → div with a
       // white background (fallback stub: any div with data-bw-loc from
       // primitives.jsx will do).
@@ -132,7 +132,7 @@ async function main() {
     if (!matchesCardCaller) console.warn("[warn] no fiber walk reached Card loc directly; may be picking intermediate primitives");
 
     console.log("PATCHING AT", firstCaller);
-    const patchRes = await fetch(`http://localhost:${port}/__boardwright/patch-style`, {
+    const patchRes = await fetch(`http://localhost:${port}/__opendesignr/patch-style`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

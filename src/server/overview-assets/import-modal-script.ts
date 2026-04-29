@@ -13,7 +13,7 @@ export const IMPORT_MODAL_JS = String.raw`
     function closeBoard(){ boardModal.hidden = true; }
     async function refreshBoardChoices(){
       try {
-        var res = await fetch('/__boardwright/boards.json');
+        var res = await fetch('/__opendesignr/boards.json');
         var data = await res.json();
         var boards = data.boards || [];
         boardFrom.innerHTML = '<option value="">Blank</option>' + boards.map(function(b){

@@ -20,7 +20,7 @@ export const OVERVIEW_RULERS_SCRIPT = String.raw`
 
       function loadGuides() {
         try {
-          fetch('/__boardwright/guides.json').then(function (r) { return r.json(); }).then(function (j) {
+          fetch('/__opendesignr/guides.json').then(function (r) { return r.json(); }).then(function (j) {
             var arr = (j && j.guides) || [];
             for (var i = 0; i < arr.length; i++) {
               if (arr[i] && (arr[i].axis === 'x' || arr[i].axis === 'y') && typeof arr[i].at === 'number') {
@@ -36,7 +36,7 @@ export const OVERVIEW_RULERS_SCRIPT = String.raw`
         saveTimer = setTimeout(function () {
           var payload = { guides: guides.map(function (g) { return { axis: g.axis, at: g.at }; }) };
           try {
-            fetch('/__boardwright/guides.json', {
+            fetch('/__opendesignr/guides.json', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(payload),

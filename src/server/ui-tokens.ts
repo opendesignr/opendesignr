@@ -5,7 +5,7 @@
 // a designer/developer tool: art-historical pigment, reads as serious craft
 // rather than generic SaaS blue, and completely distinct from the old coral.
 //
-// Served at /__boardwright/ui-tokens.css by the dev server, then referenced
+// Served at /__opendesignr/ui-tokens.css by the dev server, then referenced
 // as a <link rel="stylesheet"> from every HTML document (overview + canvas).
 // Inline style strings in chat-ui.ts / design-ui.ts / overview.ts use the
 // .bw-* component classes defined here rather than repeating hex values.
@@ -44,7 +44,7 @@ export const UI_FONT_HEAD = [
   '<link rel="preconnect" href="https://fonts.googleapis.com">',
   '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>',
   '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap">',
-  '<link rel="stylesheet" href="/__boardwright/ui-tokens.css">',
+  '<link rel="stylesheet" href="/__opendesignr/ui-tokens.css">',
 ].join("");
 
 export const UI_TOKENS_CSS = `

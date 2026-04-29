@@ -1,11 +1,10 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { resolve } from "node:path";
 import type { ProviderId } from "./server/providers/types.js";
+import { readEnv, readEnvFlag } from "./env-alias.js";
+import { WORKSPACE_DIR } from "./workspace.js";
 
-export const SETTINGS_DIR = resolve(
-  process.env.BOARDWRIGHT_WORKSPACE_DIR ?? resolve(homedir(), ".boardwright"),
-);
+export const SETTINGS_DIR = WORKSPACE_DIR;
 export const SETTINGS_FILE = resolve(SETTINGS_DIR, "settings.json");
 
 export interface BoardwrightSettings {
@@ -151,13 +150,13 @@ export function updateSettings(patch: SettingsPatch): BoardwrightSettings {
 export function resolveClaudeProviderConfig(): { model: string } {
   const settings = readSettings();
   return {
-    model: process.env.BOARDWRIGHT_CLAUDE_MODEL ?? settings.providers.claude.model,
+    model: readEnv("OPENDESIGNR_CLAUDE_MODEL", "BOARDWRIGHT_CLAUDE_MODEL") ?? settings.providers.claude.model,
   };
 }
 
 export function resolveCodexProviderConfig(): { model?: string } {
   const settings = readSettings();
-  const model = process.env.BOARDWRIGHT_CODEX_MODEL ?? settings.providers.codex.model;
+  const model = readEnv("OPENDESIGNR_CODEX_MODEL", "BOARDWRIGHT_CODEX_MODEL") ?? settings.providers.codex.model;
   return {
     model: model && model !== "auto" ? model : undefined,
   };
@@ -166,21 +165,21 @@ export function resolveCodexProviderConfig(): { model?: string } {
 export function resolveNvidiaProviderConfig(): { model: string; baseUrl: string } {
   const settings = readSettings();
   return {
-    model: process.env.BOARDWRIGHT_NVIDIA_MODEL ?? settings.providers.nvidia.model,
-    baseUrl: process.env.BOARDWRIGHT_NVIDIA_BASE_URL ?? settings.providers.nvidia.baseUrl,
+    model: readEnv("OPENDESIGNR_NVIDIA_MODEL", "BOARDWRIGHT_NVIDIA_MODEL") ?? settings.providers.nvidia.model,
+    baseUrl: readEnv("OPENDESIGNR_NVIDIA_BASE_URL", "BOARDWRIGHT_NVIDIA_BASE_URL") ?? settings.providers.nvidia.baseUrl,
   };
 }
 
 export function resolveOpencodeProviderConfig(): { model: string; baseUrl: string } {
   const settings = readSettings();
   return {
-    model: process.env.BOARDWRIGHT_OPENCODE_MODEL ?? settings.providers.opencode.model,
-    baseUrl: process.env.BOARDWRIGHT_OPENCODE_BASE_URL ?? settings.providers.opencode.baseUrl,
+    model: readEnv("OPENDESIGNR_OPENCODE_MODEL", "BOARDWRIGHT_OPENCODE_MODEL") ?? settings.providers.opencode.model,
+    baseUrl: readEnv("OPENDESIGNR_OPENCODE_BASE_URL", "BOARDWRIGHT_OPENCODE_BASE_URL") ?? settings.providers.opencode.baseUrl,
   };
 }
 
 export function codexShouldUseApiKey(): boolean {
-  return process.env.BOARDWRIGHT_CODEX_USE_API_KEY === "1" || readSettings().providers.codex.useApiKey;
+  return readEnvFlag("OPENDESIGNR_CODEX_USE_API_KEY", "BOARDWRIGHT_CODEX_USE_API_KEY") || readSettings().providers.codex.useApiKey;
 }
 
 function cloneDefaults(): BoardwrightSettings {

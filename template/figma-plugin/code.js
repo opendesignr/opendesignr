@@ -1,6 +1,6 @@
-// Boardwright Import — Figma plugin entry.
+// OpenDesignr Import — Figma plugin entry.
 //
-// Reads a boardwright.figma.json payload (see src/export/emit-figma.ts in the
+// Reads a opendesignr.figma.json payload (see src/export/emit-figma.ts in the
 // boardwright repo for the shape) and creates editable frames/text/rects on
 // the current page.
 //
@@ -15,9 +15,15 @@ figma.ui.onmessage = async (msg) => {
     const payload = typeof msg.payload === "string"
       ? JSON.parse(msg.payload)
       : msg.payload;
-    if (!payload || payload.generator !== "boardwright-export") {
+    // Accept the legacy "boardwright-export" generator string for bundles
+     // emitted before the rename, so existing exports stay importable.
+    if (
+      !payload ||
+      (payload.generator !== "opendesignr-export" &&
+        payload.generator !== "boardwright-export")
+    ) {
       throw new Error(
-        "Payload is missing 'generator: boardwright-export'. Are you sure this is a boardwright.figma.json file?",
+        "Payload is missing 'generator: opendesignr-export' (or legacy 'boardwright-export'). Are you sure this is an opendesignr.figma.json file?",
       );
     }
     const root = payload.root;

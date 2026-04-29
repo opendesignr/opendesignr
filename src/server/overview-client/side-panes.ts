@@ -13,7 +13,7 @@ export const OVERVIEW_SIDE_PANES_SCRIPT = String.raw`
       paneComponentsEl.replaceChildren();
       var load = componentsCache
         ? Promise.resolve(componentsCache)
-        : fetch('/__boardwright/components.json').then(function (r) { return r.json(); }).then(function (j) {
+        : fetch('/__opendesignr/components.json').then(function (r) { return r.json(); }).then(function (j) {
             componentsCache = (j && j.components) || [];
             return componentsCache;
           });
@@ -69,7 +69,7 @@ export const OVERVIEW_SIDE_PANES_SCRIPT = String.raw`
         loc: tweakTarget.info.loc || null,
         text: tweakTarget.info.loc ? null : tweakTarget.info.text || null,
       };
-      fetch('/__boardwright/source-op', {
+      fetch('/__opendesignr/source-op', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -90,7 +90,7 @@ export const OVERVIEW_SIDE_PANES_SCRIPT = String.raw`
 
     // ---- Variables (design tokens) pane ─────────────────────────────────────
     // Live-edit tokens.json from the panel. Reads the Style Dictionary shape
-    // via /__boardwright/tokens-source.json, flattens to dotted paths for the
+    // via /__opendesignr/tokens-source.json, flattens to dotted paths for the
     // editor, and writes back the nested shape on save. The chokidar watcher
     // on tokens.json handles sync → tokens.js → soft reload automatically.
     var variablesState = { tree: null, dirty: false, status: '' };
@@ -174,7 +174,7 @@ export const OVERVIEW_SIDE_PANES_SCRIPT = String.raw`
       }
 
       function loadAndRender() {
-        fetch('/__boardwright/tokens-source.json')
+        fetch('/__opendesignr/tokens-source.json')
           .then(function (r) { return r.json(); })
           .then(function (j) {
             if (!j || !j.exists) {
@@ -291,7 +291,7 @@ export const OVERVIEW_SIDE_PANES_SCRIPT = String.raw`
       saveBtn.addEventListener('click', function () {
         if (!variablesState.tree || !variablesState.dirty) return;
         setStatus('Saving…', false);
-        fetch('/__boardwright/tokens-source.json', {
+        fetch('/__opendesignr/tokens-source.json', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ tokens: variablesState.tree }),

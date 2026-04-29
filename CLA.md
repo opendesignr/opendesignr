@@ -1,6 +1,6 @@
-# Boardwright Individual Contributor License Agreement
+# OpenDesignr Individual Contributor License Agreement
 
-Thank you for your interest in contributing to Boardwright ("the Project"), maintained by Ahmet Gül ("Maintainer"). This Individual Contributor License Agreement ("Agreement") documents the rights granted by contributors to the Maintainer.
+Thank you for your interest in contributing to OpenDesignr ("the Project"), maintained by Ahmet Gül ("Maintainer"). This Individual Contributor License Agreement ("Agreement") documents the rights granted by contributors to the Maintainer.
 
 This Agreement is adapted from the Apache Software Foundation Individual Contributor License Agreement v2.0.
 
@@ -24,7 +24,7 @@ Subject to the terms and conditions of this Agreement, You hereby grant to the M
 
 You acknowledge that the Maintainer may distribute the Project (including Your Contributions) under **any license approved by the Open Source Initiative or under a commercial license**, and You grant the Maintainer the right to relicense Your Contributions under such terms.
 
-This is necessary so that Boardwright can evolve its licensing strategy (for example, introducing a Business Source License tier for enterprise features) without requiring retroactive consent from every contributor.
+This is necessary so that OpenDesignr can evolve its licensing strategy (for example, introducing a Business Source License tier for enterprise features) without requiring retroactive consent from every contributor.
 
 ## 5. Representations
 
@@ -49,4 +49,4 @@ This Agreement is governed by the laws of the Republic of Türkiye, without rega
 
 ---
 
-**By Submitting a Contribution to the Boardwright Project, You accept and agree to the terms of this Agreement for Your present and future Contributions.**
+**By Submitting a Contribution to the OpenDesignr Project, You accept and agree to the terms of this Agreement for Your present and future Contributions.**

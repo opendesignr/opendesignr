@@ -96,7 +96,7 @@ export async function toolAlignSelection(
     };
   });
 
-  const res = await fetch(`${serverUrl}/__boardwright/patch-style`, {
+  const res = await fetch(`${serverUrl}/__opendesignr/patch-style`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ board, patches }),
@@ -151,7 +151,7 @@ export async function toolDistributeSelection(
       styles: { transform: composeTranslate(t.tx + dx, t.ty + dy, t.rest) },
     };
   });
-  const res = await fetch(`${serverUrl}/__boardwright/patch-style`, {
+  const res = await fetch(`${serverUrl}/__opendesignr/patch-style`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ board, patches }),
