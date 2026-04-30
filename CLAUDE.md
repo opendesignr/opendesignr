@@ -128,7 +128,7 @@ The cloud version (`app.opendesignr.dev`) is a thin SaaS shell that runs **this 
 
 ## Deploying to `ringle` (Hetzner production)
 
-> **Rename note:** the OSS repo and npm package have been renamed to `opendesignr`, but the Hetzner host paths (`/srv/boardwright/`), container prefix (`bw-user-*`), tenant-image tag (`boardwright/tenant:latest`), and sibling repo dirs (`boardwright-cloud-stack/-tenant-image/-control-plane/-marketing`) are still on the legacy names. They will be migrated in a follow-up brief. Until then, treat every path/name below as the current state on disk.
+> **Rename note:** the OSS repo, npm package, and **local sibling repo dirs** have been renamed to `opendesignr` (`opendesignr-cloud-stack`, `opendesignr-cloud-tenant-image`, `opendesignr-cloud-control-plane`, `opendesignr-cloud-marketing` on disk; matching `opendesignr/cloud-*` on GitHub). The Hetzner host paths (`/srv/boardwright/`), container prefix (`bw-user-*`), and tenant-image tag (`boardwright/tenant:latest`) are still on the legacy names — they will be migrated in a follow-up brief. Every path under `/srv/boardwright/` below is the current production state on disk.
 
 Cloud production runs on the SSH host `ringle` (root@46.62.237.104, Hetzner). Layout under `/srv/boardwright/`:
 
